@@ -2,22 +2,40 @@
 
 const tiers = ['N', 'R', 'SR', 'SSR', 'UR'];
 const odds = [52, 26, 14, 7, 1];
-const stats = ['整活', '潜水', '接梗', '突袭', '镇场', '运气'];
+const stats = ['体魄', '心智', '快乐', '名气', '运气', '外貌'];
 const roster = [
-  ['刘皇叔','SSR','桃园召集人','人齐了没有？齐了我就发下一条。','桃园点名',[87,39,81,62,99,75]],
-  ['许哥','R','蓝线速写师','就差最后一笔。上一笔也是最后一笔。','蓝线速写',[69,73,82,54,66,80]],
-  ['tygg','SR','单耳情报员','收到。至于我收到了什么，先保密。','频道切换',[66,91,68,93,72,59]],
-  ['5-1','N','白发巡游者','怎么回事，我只离开了五分钟。','五分钟回归',[52,74,62,63,58,70]],
-  ['刘姐','SSR','深夜电台主播','都安静一下，这首歌我从头放。','深夜电台',[78,84,91,61,98,87]],
-  ['夹心','R','闪光灯常客','等我拍一张，这次真的只拍一张。','定格现场',[79,52,73,76,60,81]],
-  ['香菜','UR','绿叶本体','香菜觉得你很不错哦。','香菜的青睐',[99,31,96,98,97,100]],
-  ['老腊肉','SR','花束特派员','花拿着。我找这个角度找了半天。','花束投递',[76,66,83,80,90,67]],
-  ['🥚姐','N','夜景巡游者','灯还亮着，再绕一圈吧。','夜色散步',[58,71,65,52,68,74]],
-  ['皱纹说','N','螺旋观察员','稍等，这个话题马上绕回来了。','螺旋回放',[72,82,60,50,49,66]]
-].map(([name, tier, role, quote, skill, values], index) => ({
-  id: index+1, serial: String(index+1).padStart(2,'0'), name, tier, role, quote, skill, values,
+  ['刘皇叔','SSR','桃园召集人','人齐了没有？齐了我就发下一条。',[87,39,81,62,99,75]],
+  ['许哥','R','蓝线速写师','就差最后一笔。上一笔也是最后一笔。',[69,73,82,54,66,80]],
+  ['tygg','SR','单耳情报员','收到。至于我收到了什么，先保密。',[66,91,68,93,72,59]],
+  ['5-1','N','白发巡游者','怎么回事，我只离开了五分钟。',[52,74,62,63,58,70]],
+  ['刘姐','SSR','深夜电台主播','都安静一下，这首歌我从头放。',[78,84,91,61,98,87]],
+  ['夹心','R','闪光灯常客','等我拍一张，这次真的只拍一张。',[79,52,73,76,60,81]],
+  ['香菜','UR','绿叶本体','香菜觉得你很不错哦。',[99,84,96,98,100,97]],
+  ['老腊肉','SR','花束特派员','花拿着。我找这个角度找了半天。',[76,66,83,80,90,67]],
+  ['🥚姐','N','夜景巡游者','灯还亮着，再绕一圈吧。',[58,71,65,52,68,74]],
+  ['皱纹说','N','螺旋观察员','稍等，这个话题马上绕回来了。',[72,82,60,50,49,66]]
+].map(([name, tier, role, quote, values], index) => ({
+  id: index+1, serial: String(index+1).padStart(2,'0'), name, tier, role, quote, values,
+  ...profiles[index],
   art: 'art/' + String(index+1).padStart(2,'0') + '.webp'
 }));
+
+const duration = months => {
+  const years = Math.floor(months/12);
+  const remainder = months%12;
+  return [years && years+'岁', remainder && remainder+'个月'].filter(Boolean).join('') || '0个月';
+};
+const score = card => card.values.reduce((total,value)=>total+value,0);
+const snapshotYear = card => card.born+Math.floor(card.age/12);
+const rarityAt = value => value>=98?'UR':value>=92?'SSR':value>=83?'SR':value>=70?'R':'N';
+const ranking = (card, measure) => {
+  const value = measure(card);
+  const other = roster.filter(entry=>entry.id!==card.id);
+  return {
+    rank: 1+other.filter(entry=>measure(entry)>value).length,
+    percentile: Math.round(other.filter(entry=>measure(entry)<value).length/other.length*100)
+  };
+};
 
 const levels = [
   {opens: 0, reward: 0}, {opens: 5, reward: 2}, {opens: 12, reward: 3},
@@ -124,20 +142,20 @@ function miniature(card, options = {}) {
 }
 
 function home() {
-  const featured = [roster[0],roster[6],roster[4]];
+  const featured = [roster[6],roster[0],roster[4]];
   const level = currentLevel();
   const start = levels[level-1].opens;
   const target = levels[level]?.opens;
   const chest = chestReward();
   return `<section class="hero">
-    <div class="hero-copy"><p class="hero-series">第一辑 · 群友卡组</p><h1>群友开包</h1><p class="hero-caption">十位群友。下一张是谁？</p>
+    <div class="hero-copy"><p class="hero-series">群像档案　/　第一辑</p><h1>拆一包，<br>遇见一生</h1><p class="hero-caption">从十份群友档案里抽出一张。<br>翻到那一刻，看看他们正在想什么。</p>
       <div class="open-controls"><button class="primary" data-action="draw" data-count="1" ${opening||!state.tickets?'disabled':''}>开一包</button>
       <button class="secondary" data-action="draw" data-count="10" ${opening||state.tickets<10?'disabled':''}>十连开</button></div>
       <div class="hero-meta"><button class="text-btn" data-action="odds">掉率与保底</button>
       ${state.latest.length?'<button class="text-btn" data-action="last-pack">上次开包</button>':''}</div>
       ${!state.tickets?'<button class="text-btn supply-link" data-view="market">到补给站领卡包</button>':''}
     </div>
-    <div class="pack-stage"><div class="orbit"></div><div class="orbit orbit-inner"></div><div class="foil-shadow"></div><button class="foil ${opening?'tearing':''}" data-action="draw" data-count="1" aria-label="拆开一包，可向右拖动封条" ${opening||!state.tickets?'disabled':''}><span class="foil-seal">向右撕开 <span aria-hidden="true">⟶</span></span><b aria-hidden="true">✳</b><span class="foil-name">群像档案</span><span class="foil-label">标准包 · 1 张</span></button></div>
+    <div class="pack-stage"><button class="foil photo-foil ${opening?'tearing':''}" data-action="draw" data-count="1" aria-label="拆开一包，可向右拖动封条" ${opening||!state.tickets?'disabled':''}><img src="art/booster.webp" alt="" fetchpriority="high"><span class="foil-seal">点按或向右撕开 · 1 张</span></button></div>
   </section>
   <section class="level-panel" aria-label="开包等级">
     <div class="level-badge"><span>等级</span><b>Lv. ${level}</b></div>
@@ -145,7 +163,7 @@ function home() {
     <progress aria-label="距离下一级的开包进度" value="${target ? state.total-start : 1}" max="${target ? target-start : 1}"></progress></div>
     <button class="secondary chest" data-action="chest" ${!chest?'disabled':''}>${chest?'领取宝箱 · '+chest+' 包':'升级宝箱'}</button>
   </section>
-  <section class="lower"><div class="section-heading"><h2>本期角色</h2><button class="text-btn" data-view="collection">打开图鉴</button></div>
+  <section class="lower"><div class="section-heading"><h2>精选档案</h2><button class="text-btn" data-view="collection">打开图鉴</button></div>
   <div class="featured">${featured.map(card=>miniature(card)).join('')}</div></section>`;
 }
 
@@ -223,7 +241,7 @@ function radar(ctx, centerX, centerY, radius, values, accent) {
     }
     ctx.closePath();
   }
-  ctx.strokeStyle = '#746383';
+  ctx.strokeStyle = '#646c53';
   ctx.lineWidth = 1;
   for (const scale of [.25,.5,.75,1]) {
     polygon(scale);
@@ -244,23 +262,59 @@ function radar(ctx, centerX, centerY, radius, values, accent) {
   ctx.stroke();
 }
 
-const accents = {N:'#e3dcec',R:'#afd1ff',SR:'#dabaff',SSR:'#ffd398',UR:'#e0fc83'};
+const accents = {N:'#e2dbc8',R:'#b4d8ef',SR:'#d4bce9',SSR:'#efd098',UR:'#e0ff9a'};
+
+function rankButton(card, key, label, value) {
+  return `<button class="rank-label" data-action="rank" data-id="${card.id}" data-metric="${key}" title="查看${label}排名">${value}</button>`;
+}
+
+function talentTier(card,index) {
+  return tiers[Math.max(0,tiers.indexOf(card.tier)-index)];
+}
+
+function talentDetails(card,index) {
+  const name = card.talents[index];
+  if (!name) return;
+  openModal(name,`<div class="talent-detail tier-${talentTier(card,index)}"><p>${talentTier(card,index)} · ${index===0?'专属天赋':card.role}</p><h3>${name}</h3><blockquote>${talentNotes[name]}</blockquote></div><div class="dialog-actions"><button class="secondary" data-action="card" data-id="${card.id}">返回角色档案</button></div>`);
+}
 
 function details(card) {
   const count = state.counts[card.id] || 0;
   const favorite = state.favorites.includes(card.id);
-  openModal('角色档案 · '+card.serial,`<div class="detail tier-${card.tier}">
-    <div class="detail-art"><img src="${card.art}" alt="${card.name}的角色图片"><span class="rank">${card.tier}</span></div>
-    <section class="detail-copy"><p class="role">${card.role}</p><h3>${card.name}</h3><blockquote>「${card.quote}」</blockquote>
-    <p class="skill">专属技能 <strong>${card.skill}</strong></p>
-    <div class="profile-stats"><canvas class="radar" width="144" height="144" aria-hidden="true"></canvas><div class="stats">${stats.map((label,i)=>`<div><span>${label}</span><meter min="0" max="100" value="${card.values[i]}" aria-label="${label}"></meter><b>${card.values[i]}</b></div>`).join('')}</div></div>
-    </section></div><div class="dialog-actions">
+  const totalRank = ranking(card,score);
+  const progress = Math.round(card.age/card.lifespan*100);
+  openModal('群像档案 / '+card.serial,`<article class="detail tier-${card.tier}">
+    <div class="detail-art">
+      <img src="${card.art}" alt="${card.name}的角色图片">
+      <div class="portrait-marks"><span class="portrait-id">GA · ${card.serial} / 10</span><span class="rank">${card.tier}</span></div>
+      <div class="portrait-name"><span>${card.role}</span><h3>${card.name}</h3><p>「${card.quote}」</p></div>
+    </div>
+    <section class="detail-copy">
+      <div class="profile-heading"><div><span class="eyebrow">人物小传</span><p>${snapshotYear(card)} 年 · ${card.era}</p></div>${rankButton(card,'total','总分',`<strong>${score(card)}</strong><span>总分 · 第 ${totalRank.rank} 名</span>`)}</div>
+      <p class="story">${card.story}</p>
+      <dl class="profile-facts"><div><dt>出生</dt><dd>${card.born} 年</dd></div><div><dt>故乡</dt><dd>${card.place}</dd></div><div><dt>性别</dt><dd>${card.sex}</dd></div><div><dt>职业</dt><dd>${card.role}</dd></div></dl>
+      <div class="life-strip"><div><span>抽中时</span><b>${duration(card.age)}</b></div><div><span>还能活</span><b>${duration(card.lifespan-card.age)}</b></div><div><span>总寿命</span>${rankButton(card,'life','寿命',duration(card.lifespan))}</div></div>
+      <progress class="life-progress" value="${card.age}" max="${card.lifespan}" aria-label="已走过人生的 ${progress}%"></progress>
+      <section class="wish"><h4>此刻的愿望</h4><p>「${card.wish}」</p></section>
+      <section class="profile-attributes"><h4>六维属性</h4><div class="profile-stats"><canvas class="radar" width="176" height="176" aria-hidden="true"></canvas><div class="stats">${stats.map((label,i)=>`<button class="stat-row" data-action="rank" data-id="${card.id}" data-metric="${i}" title="查看${label}排名"><span>${label}</span><meter min="0" max="100" value="${card.values[i]}" aria-label="${label}"></meter><b>${card.values[i]}</b><small>${rarityAt(card.values[i])}</small></button>`).join('')}</div></div></section>
+      <section class="profile-talents"><h4>天赋</h4><div>${card.talents.map((talent,i)=>`<button class="talent-token tier-${talentTier(card,i)}" data-action="talent" data-id="${card.id}" data-metric="${i}"><small>${talentTier(card,i)}</small> ${talent}</button>`).join('')}</div></section>
+      <p class="fiction">群友同人档案 · 生平与数值均为虚构</p>
+    </section></article><div class="dialog-actions">
     ${count?`<button class="secondary" data-action="favorite" data-id="${card.id}" aria-pressed="${favorite}">${favorite?'取消收藏':'收藏卡片'}</button>`:''}
     <button class="secondary" data-action="export" data-id="${card.id}">保存卡图</button>
     <button class="primary" data-action="share" data-id="${card.id}">分享卡片</button>
     ${state.latest.includes(card.id)?'<button class="text-btn" data-action="last-pack">返回开包</button>':''}
     </div>`);
-  radar(dialogContent.querySelector('.radar').getContext('2d'),72,72,65,card.values,accents[card.tier]);
+  radar(dialogContent.querySelector('.radar').getContext('2d'),88,88,79,card.values,accents[card.tier]);
+}
+
+function showRanking(card,key) {
+  const index = Number(key);
+  const label = key==='total'?'卡片总分':key==='life'?'总寿命':stats[index];
+  const measure = key==='total'?score:key==='life'?entry=>entry.lifespan:entry=>entry.values[index];
+  const sorted = [...roster].sort((left,right)=>measure(right)-measure(left));
+  const current = ranking(card,measure);
+  openModal(label+' · 本辑排名',`<div class="ranking-head"><strong>${card.name} · 第 ${current.rank} 名</strong><span>高于本辑 ${current.percentile}% 的其他角色</span></div><ol class="ranking-list">${sorted.map(entry=>`<li class="${entry.id===card.id?'current':''}"><span>${ranking(entry,measure).rank}</span><b>${entry.name}</b><span>${key==='life'?duration(measure(entry)):measure(entry)+' 分'}</span></li>`).join('')}</ol><div class="dialog-actions"><button class="secondary" data-action="card" data-id="${card.id}">返回角色档案</button></div>`);
 }
 
 function results() {
@@ -297,7 +351,7 @@ function flip() {
   const more = state.latestFlipped < state.latest.length;
   panel.innerHTML = `<p class="reveal-count" aria-live="polite">第 ${index+1} / ${state.latest.length} 张${state.latestNew[index]?' · 新卡入册':''}</p>
     <div class="flipped tier-${card.tier}">${miniature(card,{active:false,badge:state.latestNew[index]?'新卡':''})}
-    <p>「${card.quote}」</p></div>
+    <p>「${card.wish}」</p></div>
     <div class="reveal-actions"><button class="primary" data-action="${more?'next-flip':'results'}">${more?'下一张':'查看结果'}</button>
     <button class="secondary" data-action="card" data-id="${card.id}">查看档案</button>
     ${more?'<button class="text-btn" data-action="reveal-all">全部揭晓</button>':''}</div>`;
@@ -379,34 +433,82 @@ async function share(card) {
   }
 }
 
+function wrapCanvas(ctx, text, x, y, width, lineHeight) {
+  let line = '';
+  for (const char of text) {
+    if (line && ctx.measureText(line+char).width > width) {
+      ctx.fillText(line,x,y);
+      line = '';
+      y += lineHeight;
+    }
+    line += char;
+  }
+  ctx.fillText(line,x,y);
+  return y+lineHeight;
+}
+
 async function exportCard(card) {
   const pic = new Image();
   pic.src = card.art;
   try {
     await pic.decode();
     const canvas = document.createElement('canvas');
-    canvas.width = 720; canvas.height = 1160;
+    canvas.width = 900; canvas.height = 1420;
     const ctx = canvas.getContext('2d');
     const accent = accents[card.tier];
-    const gradient = ctx.createLinearGradient(0,0,720,1160);
-    gradient.addColorStop(0,'#332747'); gradient.addColorStop(1,'#12101c');
-    ctx.fillStyle = gradient; ctx.fillRect(0,0,720,1160);
-    ctx.strokeStyle = accent; ctx.lineWidth = 2; ctx.strokeRect(22,22,676,1116);
+    const gradient = ctx.createLinearGradient(0,0,900,1420);
+    gradient.addColorStop(0,'#334433'); gradient.addColorStop(1,'#101913');
+    ctx.fillStyle = gradient; ctx.fillRect(0,0,900,1420);
+    ctx.strokeStyle = accent; ctx.lineWidth = 2; ctx.strokeRect(21,21,858,1378);
+    ctx.strokeStyle = '#6b7659'; ctx.lineWidth = 1; ctx.strokeRect(31,31,838,1358);
     ctx.fillStyle = accent; ctx.font = 'bold 25px sans-serif';
-    ctx.fillText('群像档案 / '+card.serial,52,75);
-    ctx.textAlign = 'right'; ctx.fillText(card.tier,668,75); ctx.textAlign = 'left';
-    const size = Math.min(pic.naturalWidth,pic.naturalHeight);
-    ctx.drawImage(pic,(pic.naturalWidth-size)/2,(pic.naturalHeight-size)/2,size,size,52,102,616,616);
-    ctx.fillStyle = accent; ctx.font = '24px sans-serif'; ctx.fillText(card.role,52,762);
-    ctx.fillStyle = '#fff'; ctx.font = 'bold 62px sans-serif'; ctx.fillText(card.name,52,833);
-    ctx.font = '25px sans-serif'; ctx.fillText('「'+card.quote+'」',52,889,616);
-    ctx.fillStyle = accent; ctx.font = 'bold 23px sans-serif'; ctx.fillText('专属技能  '+card.skill,52,930);
-    radar(ctx,560,1020,76,card.values,accent);
-    ctx.font = '22px sans-serif';
+    ctx.fillText('群像档案   /   GA · '+card.serial+' / 10',52,77);
+    ctx.textAlign = 'right'; ctx.fillText(card.tier,848,77); ctx.textAlign = 'left';
+    const factor = Math.max(796/pic.naturalWidth,555/pic.naturalHeight);
+    const sourceWidth = 796/factor;
+    const sourceHeight = 555/factor;
+    ctx.drawImage(pic,(pic.naturalWidth-sourceWidth)/2,(pic.naturalHeight-sourceHeight)/2,sourceWidth,sourceHeight,52,103,796,555);
+    const overlay = ctx.createLinearGradient(0,380,0,658);
+    overlay.addColorStop(0,'#10191300'); overlay.addColorStop(1,'#0c160edd');
+    ctx.fillStyle = overlay; ctx.fillRect(52,380,796,278);
+    ctx.fillStyle = accent; ctx.font = 'bold 24px sans-serif'; ctx.fillText(card.role,71,540);
+    ctx.fillStyle = '#f6f1e3'; ctx.font = 'bold 69px serif'; ctx.fillText(card.name,68,608);
+    ctx.font = '23px sans-serif'; ctx.fillText('「'+card.quote+'」',72,641,745);
+    ctx.fillStyle = accent; ctx.font = 'bold 25px sans-serif';
+    ctx.fillText('人物小传',52,710);
+    ctx.textAlign = 'right';
+    ctx.fillText(score(card)+' 分 · 本辑第 '+ranking(card,score).rank+' 名',848,710);
+    ctx.textAlign = 'left';
+    ctx.fillStyle = '#eae9d3'; ctx.font = '23px sans-serif';
+    let y = wrapCanvas(ctx,card.born+' 年出生 · '+card.place+' · '+card.sex+' · '+snapshotYear(card)+' 年 / '+card.era,52,744,796,31);
+    y = wrapCanvas(ctx,card.story,52,y+7,796,33);
+    ctx.strokeStyle = '#798663'; ctx.beginPath(); ctx.moveTo(52,y+4);ctx.lineTo(848,y+4);ctx.stroke();
+    y += 36;
+    ctx.fillStyle = accent; ctx.font = 'bold 22px sans-serif';
+    ctx.fillText('抽中时 '+duration(card.age),52,y);
+    ctx.fillText('还能活 '+duration(card.lifespan-card.age),318,y);
+    ctx.fillText('总寿命 '+duration(card.lifespan),584,y);
+    ctx.fillStyle = '#627456';ctx.fillRect(52,y+13,796,5);
+    ctx.fillStyle = accent;ctx.fillRect(52,y+13,796*card.age/card.lifespan,5);
+    y += 55;
+    ctx.fillText('此刻的愿望',52,y);
+    ctx.fillStyle = '#f6eed7'; ctx.font = '24px sans-serif';
+    y = wrapCanvas(ctx,'「'+card.wish+'」',52,y+36,796,34);
+    ctx.fillStyle = accent; ctx.font = 'bold 22px sans-serif';
+    ctx.fillText('六维属性',52,y+15);
+    radar(ctx,737,y+100,72,card.values,accent);
+    ctx.fillStyle = '#eae9d3';ctx.font = '22px sans-serif';
     stats.forEach((label,index) => {
-      ctx.fillText(label+' '+card.values[index],52+(index%3)*125,1005+Math.floor(index/3)*43);
+      ctx.fillText(label+' '+card.values[index]+' '+rarityAt(card.values[index]),52+(index%3)*178,y+55+Math.floor(index/3)*36);
     });
+    ctx.fillStyle = accent; ctx.font = 'bold 22px sans-serif';
+    ctx.fillText('天赋',52,y+145);
+    ctx.fillStyle = '#eae9d3'; ctx.font = '21px sans-serif';
+    wrapCanvas(ctx,card.talents.map((talent,index)=>talentTier(card,index)+' '+talent).join(' / '),52,y+174,796,28);
+    ctx.fillStyle = '#bfc8a7';ctx.font = '18px sans-serif';
+    ctx.fillText('群友同人档案 · 生平与数值均为虚构',52,1366);
     const file = await new Promise(resolve => canvas.toBlob(resolve,'image/png'));
+    if (!file) throw new Error('Could not generate PNG');
     const href = URL.createObjectURL(file);
     const link = document.createElement('a');
     link.href = href; link.download = '群像档案-'+card.serial+'-'+card.name+'.png';
@@ -455,6 +557,8 @@ document.addEventListener('click', event => {
       save(); render(); say('升级宝箱开出 '+reward+' 包'); break;
     }
     case 'card': details(card); break;
+    case 'rank': showRanking(card,button.dataset.metric); break;
+    case 'talent': talentDetails(card,Number(button.dataset.metric)); break;
     case 'results': results(); break;
     case 'close': dialog.close(); break;
     case 'odds':

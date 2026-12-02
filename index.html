@@ -3,21 +3,22 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1">
-<meta name="theme-color" content="#111019">
+<meta name="theme-color" content="#101812">
 <meta name="description" content="群像档案是一款收集十位群友角色的抽卡小游戏。">
 <title>群像档案 · 群友抽卡</title>
-<link rel="stylesheet" href="style.css">
-<script defer src="game.js"></script>
+<link rel="stylesheet" href="style.css?v=3">
+<script defer src="profiles.js?v=3"></script>
+<script defer src="game.js?v=3"></script>
 </head>
 <body>
 <div class="shell">
-  <header class="top"><a class="brand" href="#" aria-label="群像档案首页"><span>✳</span> 群像档案</a><div class="balance" id="balance"></div></header>
+  <header class="top"><a class="brand" href="#" aria-label="群像档案首页"><span>✦</span> 群像档案</a>
   <nav class="nav" aria-label="游戏导航">
     <button data-view="home"><span aria-hidden="true">✳</span>开卡</button>
     <button data-view="collection"><span aria-hidden="true">▦</span>图鉴</button>
     <button data-view="awards"><span aria-hidden="true">◇</span>奖杯</button>
     <button data-view="market"><span aria-hidden="true">⊞</span>补给站</button>
-  </nav>
+  </nav><div class="balance" id="balance"></div></header>
   <main id="main" tabindex="-1"></main>
   <footer><span>群像档案</span><span>进度保存在本机浏览器</span></footer>
 </div>
