@@ -63,11 +63,12 @@ const themes = [
   {name: '档案室夜班', ids: [11,12,16,18], color: 'gold', icon: '✦'},
   {name: '闭馆以后', ids: [19,20,21,22], color: 'violet', icon: '◇'}
 ];
-const rotationMs = 30 * 60 * 1000;
+const rotationMinutes = 15;
+const rotationMs = rotationMinutes * 60 * 1000;
 const slot = () => Math.floor(Date.now() / rotationMs);
 const themeAt = index => themes[index % themes.length];
 const currentLevel = () => levels.filter(level => state.total >= level.opens).length;
-const themeStock = () => state.lastTheme !== slot();
+const themeStock = () => state.lastTheme < slot();
 const chestReward = () => levels.slice(state.levelClaimed, currentLevel()).reduce((sum, level) => sum + level.reward, 0);
 let audio;
 
@@ -95,12 +96,15 @@ function playSound(kind, tier) {
 }
 
 const storageKey = 'group-archive-v1';
-const initial = () => ({tickets:10, total:0, spent:0, scraps:0, drought:0, rareDrought:0, counts:{}, favorites:[], claimed:[], daily:'', latest:[], latestNew:[], latestLabel:'标准包', latestFlipped:0, levelClaimed:1, lastTheme:-1, themeDraws:0, sound:false, history:[], mission:{day:'',best:0,cleared:false}, missionWins:0, openDay:'', dailyOpens:0});
+const initial = () => ({tickets:10, total:0, spent:0, scraps:0, drought:0, rareDrought:0, counts:{}, favorites:[], claimed:[], daily:'', latest:[], latestNew:[], latestLabel:'标准包', latestFlipped:0, levelClaimed:1, lastTheme:-1, themeSlotMinutes:rotationMinutes, themeDraws:0, sound:false, history:[], mission:{day:'',best:0,cleared:false}, missionWins:0, openDay:'', dailyOpens:0});
 function load() {
   try {
     const saved = JSON.parse(localStorage.getItem(storageKey));
     if (!saved) return initial();
     const record = {...initial(), ...saved};
+    if (saved.themeSlotMinutes !== rotationMinutes && record.lastTheme >= 0) {
+      record.lastTheme = record.lastTheme*2+1;
+    }
     if (!saved.history && record.latest.length) {
       record.history = [{label:record.latestLabel, ids:record.latest, fresh:record.latestNew, at:null}];
     }
@@ -290,7 +294,7 @@ function market() {
     ${openingLimit()}
     <article class="theme theme-${theme.color}">
       <div class="theme-mark" aria-hidden="true">${theme.icon}</div>
-      <div class="theme-info"><p>每轮限开 1 张 · 轮换倒计时 <time id="rotation">${rotationText()}</time></p><h2>${theme.name}</h2>
+      <div class="theme-info"><p>每 ${rotationMinutes} 分钟换批 · 每轮限开 1 张 <time id="rotation">${rotationText()}</time></p><h2>${theme.name}</h2>
         <p>${theme.ids.map(id=>byId(id).name).join(' · ')} 中抽取 1 张</p>
       </div>
       <button class="primary" data-action="theme" data-id="${slot()}" ${canClaim?'':'disabled'}>${!remainingDraws()?'今日已达上限':stock?'打开主题包':'本轮已开'}</button>
