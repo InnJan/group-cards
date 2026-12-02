@@ -21,7 +21,11 @@ const roster = [
   ['uen','SR','星屑装订师','别急，蓝色这一页还没干。',[62,90,87,69,89,92]],
   ['文具盒','SSR','蓝夜绘图员','留一支没削的笔，明天用。',[76,97,75,84,86,95]],
   ['周伪人','N','浮标巡检员','今天的浪到肩膀，刚刚好。',[76,61,90,67,74,75]],
-  ['番茄','N','夜市收摊员','我鬼混回来了。汤还热吗？',[68,66,92,63,77,70]]
+  ['番茄','N','夜市收摊员','我鬼混回来了。汤还热吗？',[68,66,92,63,77,70]],
+  ['讲解石','R','石径讲解员','请沿左侧石径走，听完再往前。',[91,75,71,65,78,65]],
+  ['颂美铃','SR','闭馆报铃员','最后一声留给还没走到门口的人。',[73,85,82,81,89,76]],
+  ['原石铠','SSR','甲片修复师','这一片别磨亮，旧痕也是一页。',[97,88,72,91,76,85]],
+  ['张老师','SR','夜校讲师','先下课。有问题的，我们再留五分钟。',[79,94,84,86,75,81]]
 ].map(([name, tier, role, quote, values], index) => ({
   id: index+1, serial: String(index+1).padStart(2,'0'), name, tier, role, quote, values,
   ...profiles[index],
@@ -56,7 +60,8 @@ const themes = [
   {name: '街角放映', ids: [2,6,8,4], color: 'blue', icon: '◫'},
   {name: '桃园来信', ids: [1,7,4,10], color: 'gold', icon: '✦'},
   {name: '海风寄存处', ids: [13,14,15,17], color: 'blue', icon: '◉'},
-  {name: '档案室夜班', ids: [11,12,16,18], color: 'gold', icon: '✦'}
+  {name: '档案室夜班', ids: [11,12,16,18], color: 'gold', icon: '✦'},
+  {name: '闭馆以后', ids: [19,20,21,22], color: 'violet', icon: '◇'}
 ];
 const rotationMs = 30 * 60 * 1000;
 const slot = () => Math.floor(Date.now() / rotationMs);
@@ -118,7 +123,8 @@ const achievements = [
   {id:'first', title:'开门见山', desc:'打开第一包', value:() => state.total, goal:1, reward:1},
   {id:'half', title:'半数到场', desc:'集齐 5 位群友', value:allCount, goal:5, reward:3},
   {id:'team', title:'全员到齐', desc:'集齐任意 10 位群友', value:allCount, goal:10, reward:10},
-  {id:'full-roster', title:'十八席同桌', desc:'集齐全部 '+roster.length+' 位群友', value:allCount, goal:roster.length, reward:12},
+  {id:'full-roster', title:'十八席同桌', desc:'集齐任意 18 张不同卡牌', value:allCount, goal:18, reward:12},
+  {id:'complete-archive', title:'全卷入册', desc:'集齐全部 '+roster.length+' 张卡牌', value:allCount, goal:roster.length, reward:15},
   {id:'rare', title:'闪了一下', desc:'获得任意 SSR 或 UR', value:() => roster.filter(card => ['SSR','UR'].includes(card.tier) && state.counts[card.id]).length, goal:1, reward:3},
   {id:'green', title:'香菜的青睐', desc:'抽中 UR 香菜', value:() => state.counts[7] || 0, goal:1, reward:5},
   {id:'fav', title:'有点偏心', desc:'收藏 3 张不同卡牌', value:() => state.favorites.length, goal:3, reward:2},
