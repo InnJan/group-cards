@@ -1,0 +1,27 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<meta name="theme-color" content="#111019">
+<meta name="description" content="群像档案是一款收集十位群友角色的抽卡小游戏。">
+<title>群像档案 · 群友抽卡</title>
+<link rel="stylesheet" href="style.css">
+<script defer src="game.js"></script>
+</head>
+<body>
+<div class="shell">
+  <header class="top"><a class="brand" href="#" aria-label="群像档案首页"><span>✳</span> 群像档案</a><div class="balance" id="balance"></div></header>
+  <nav class="nav" aria-label="游戏导航">
+    <button data-view="home"><span aria-hidden="true">✳</span>开卡</button>
+    <button data-view="collection"><span aria-hidden="true">▦</span>图鉴</button>
+    <button data-view="awards"><span aria-hidden="true">◇</span>奖杯</button>
+    <button data-view="market"><span aria-hidden="true">⊞</span>补给站</button>
+  </nav>
+  <main id="main" tabindex="-1"></main>
+  <footer><span>群像档案</span><span>进度保存在本机浏览器</span></footer>
+</div>
+<dialog id="modal" aria-labelledby="dialog-title"><div class="dialog-top"><h2 id="dialog-title"></h2><button class="icon close" aria-label="关闭" data-action="close">×</button></div><div id="dialog-content"></div></dialog>
+<div id="toast" role="status" aria-live="polite"></div>
+</body>
+</html>

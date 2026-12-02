@@ -1,0 +1,535 @@
+'use strict';
+
+const tiers = ['N', 'R', 'SR', 'SSR', 'UR'];
+const odds = [52, 26, 14, 7, 1];
+const stats = ['整活', '潜水', '接梗', '突袭', '镇场', '运气'];
+const roster = [
+  ['刘皇叔','SSR','桃园召集人','人齐了没有？齐了我就发下一条。','桃园点名',[87,39,81,62,99,75]],
+  ['许哥','R','蓝线速写师','就差最后一笔。上一笔也是最后一笔。','蓝线速写',[69,73,82,54,66,80]],
+  ['tygg','SR','单耳情报员','收到。至于我收到了什么，先保密。','频道切换',[66,91,68,93,72,59]],
+  ['5-1','N','白发巡游者','怎么回事，我只离开了五分钟。','五分钟回归',[52,74,62,63,58,70]],
+  ['刘姐','SSR','深夜电台主播','都安静一下，这首歌我从头放。','深夜电台',[78,84,91,61,98,87]],
+  ['夹心','R','闪光灯常客','等我拍一张，这次真的只拍一张。','定格现场',[79,52,73,76,60,81]],
+  ['香菜','UR','绿叶本体','香菜觉得你很不错哦。','香菜的青睐',[99,31,96,98,97,100]],
+  ['老腊肉','SR','花束特派员','花拿着。我找这个角度找了半天。','花束投递',[76,66,83,80,90,67]],
+  ['🥚姐','N','夜景巡游者','灯还亮着，再绕一圈吧。','夜色散步',[58,71,65,52,68,74]],
+  ['皱纹说','N','螺旋观察员','稍等，这个话题马上绕回来了。','螺旋回放',[72,82,60,50,49,66]]
+].map(([name, tier, role, quote, skill, values], index) => ({
+  id: index+1, serial: String(index+1).padStart(2,'0'), name, tier, role, quote, skill, values,
+  art: 'art/' + String(index+1).padStart(2,'0') + '.webp'
+}));
+
+const levels = [
+  {opens: 0, reward: 0}, {opens: 5, reward: 2}, {opens: 12, reward: 3},
+  {opens: 22, reward: 4}, {opens: 36, reward: 5}, {opens: 55, reward: 6},
+  {opens: 80, reward: 8}, {opens: 115, reward: 10}, {opens: 160, reward: 12},
+  {opens: 220, reward: 15}
+];
+const themes = [
+  {name: '午夜电台', ids: [5,9,3,10], color: 'violet', icon: '◉'},
+  {name: '街角放映', ids: [2,6,8,4], color: 'blue', icon: '◫'},
+  {name: '桃园来信', ids: [1,7,4,10], color: 'gold', icon: '✦'}
+];
+const rotationMs = 30 * 60 * 1000;
+const slot = () => Math.floor(Date.now() / rotationMs);
+const themeAt = index => themes[index % themes.length];
+const currentLevel = () => levels.filter(level => state.total >= level.opens).length;
+const themeStock = () => state.lastTheme !== slot();
+const chestReward = () => levels.slice(state.levelClaimed, currentLevel()).reduce((sum, level) => sum + level.reward, 0);
+let audio;
+
+function playSound(kind, tier) {
+  if (!state.sound) return;
+  const Audio = window.AudioContext || window.webkitAudioContext;
+  if (!Audio) return;
+  audio ||= new Audio();
+  if (audio.state === 'suspended') audio.resume().catch(() => {});
+  const tune = kind === 'tear' ? [145, 210] : tier === 'UR' ? [392, 523, 659, 784, 1047]
+    : tier === 'SSR' ? [330, 440, 587, 740] : [392, 587];
+  for (const [index, frequency] of tune.entries()) {
+    const from = audio.currentTime + index * (kind === 'tear' ? .035 : .058);
+    const voice = audio.createOscillator();
+    const gain = audio.createGain();
+    voice.type = kind === 'tear' ? 'triangle' : 'sine';
+    voice.frequency.value = frequency;
+    gain.gain.setValueAtTime(.001, from);
+    gain.gain.exponentialRampToValueAtTime(.075, from + .023);
+    gain.gain.exponentialRampToValueAtTime(.001, from + .24);
+    voice.connect(gain).connect(audio.destination);
+    voice.start(from);
+    voice.stop(from + .25);
+  }
+}
+
+const storageKey = 'group-archive-v1';
+const initial = () => ({tickets:10, total:0, spent:0, scraps:0, drought:0, rareDrought:0, counts:{}, favorites:[], claimed:[], daily:'', latest:[], latestNew:[], latestLabel:'标准包', latestFlipped:0, levelClaimed:1, lastTheme:-1, themeDraws:0, sound:false});
+function load() {
+  try {
+    const saved = JSON.parse(localStorage.getItem(storageKey));
+    return saved ? {...initial(), ...saved} : initial();
+  } catch {
+    return initial();
+  }
+}
+let state = load();
+let saveWarning = false;
+const main = document.querySelector('#main');
+const dialog = document.querySelector('#modal');
+const dialogContent = document.querySelector('#dialog-content');
+const balance = document.querySelector('#balance');
+let view = 'home';
+let filter = '全部';
+let opening = false;
+let notification;
+let returningFocus;
+
+const allCount = () => roster.filter(card => state.counts[card.id]).length;
+const byId = id => roster.find(card => card.id === Number(id));
+const dateKey = () => new Date().toLocaleDateString('sv-SE');
+const achievements = [
+  {id:'first', title:'开门见山', desc:'打开第一包', value:() => state.total, goal:1, reward:1},
+  {id:'half', title:'半数到场', desc:'集齐 5 位群友', value:allCount, goal:5, reward:3},
+  {id:'team', title:'全员到齐', desc:'集齐全部 10 位群友', value:allCount, goal:10, reward:10},
+  {id:'rare', title:'闪了一下', desc:'获得任意 SSR 或 UR', value:() => roster.filter(card => ['SSR','UR'].includes(card.tier) && state.counts[card.id]).length, goal:1, reward:3},
+  {id:'green', title:'香菜的青睐', desc:'抽中 UR 香菜', value:() => state.counts[7] || 0, goal:1, reward:5},
+  {id:'fav', title:'有点偏心', desc:'收藏 3 张不同卡牌', value:() => state.favorites.length, goal:3, reward:2},
+  {id:'ten', title:'十连出击', desc:'累计开出 10 张卡', value:() => state.total, goal:10, reward:3},
+  {id:'theme', title:'换个频道', desc:'打开 3 个轮换主题包', value:() => state.themeDraws, goal:3, reward:3},
+  {id:'level', title:'档案室常客', desc:'达到 Lv. 5', value:currentLevel, goal:5, reward:4},
+  {id:'scrap', title:'循环利用', desc:'用碎片兑换 2 次', value:() => state.spent, goal:2, reward:4}
+];
+
+function say(message) {
+  const toast = document.querySelector('#toast');
+  toast.textContent = message;
+  toast.classList.add('visible');
+  clearTimeout(notification);
+  notification = setTimeout(() => toast.classList.remove('visible'), 2600);
+}
+
+function save() {
+  try {
+    localStorage.setItem(storageKey, JSON.stringify(state));
+  } catch {
+    saveWarning = true;
+    document.querySelector('footer span:last-child').textContent = '当前浏览器无法保存进度';
+  }
+}
+
+function miniature(card, options = {}) {
+  const {locked=false, badge='', active=true} = options;
+  if (locked) return `<div class="mini locked"><span>档案 ${card.serial}</span><strong aria-hidden="true">?</strong><small>尚未发现</small></div>`;
+  const contents = `<img src="${card.art}" alt=""><span class="rank">${card.tier}</span>${badge ? `<span class="mini-badge">${badge}</span>` : ''}<div class="mini-info"><small>${card.role}</small><strong>${card.name}</strong></div>`;
+  return active ? `<button class="mini tier-${card.tier}" data-action="card" data-id="${card.id}" aria-label="查看 ${card.name} ${card.tier}">${contents}</button>` : `<div class="mini tier-${card.tier}">${contents}</div>`;
+}
+
+function home() {
+  const featured = [roster[0],roster[6],roster[4]];
+  const level = currentLevel();
+  const start = levels[level-1].opens;
+  const target = levels[level]?.opens;
+  const chest = chestReward();
+  return `<section class="hero">
+    <div class="hero-copy"><p class="hero-series">第一辑 · 群友卡组</p><h1>群友开包</h1><p class="hero-caption">十位群友。下一张是谁？</p>
+      <div class="open-controls"><button class="primary" data-action="draw" data-count="1" ${opening||!state.tickets?'disabled':''}>开一包</button>
+      <button class="secondary" data-action="draw" data-count="10" ${opening||state.tickets<10?'disabled':''}>十连开</button></div>
+      <div class="hero-meta"><button class="text-btn" data-action="odds">掉率与保底</button>
+      ${state.latest.length?'<button class="text-btn" data-action="last-pack">上次开包</button>':''}</div>
+      ${!state.tickets?'<button class="text-btn supply-link" data-view="market">到补给站领卡包</button>':''}
+    </div>
+    <div class="pack-stage"><div class="orbit"></div><div class="orbit orbit-inner"></div><div class="foil-shadow"></div><button class="foil ${opening?'tearing':''}" data-action="draw" data-count="1" aria-label="拆开一包，可向右拖动封条" ${opening||!state.tickets?'disabled':''}><span class="foil-seal">向右撕开 <span aria-hidden="true">⟶</span></span><b aria-hidden="true">✳</b><span class="foil-name">群像档案</span><span class="foil-label">标准包 · 1 张</span></button></div>
+  </section>
+  <section class="level-panel" aria-label="开包等级">
+    <div class="level-badge"><span>等级</span><b>Lv. ${level}</b></div>
+    <div class="level-progress"><div><span>开包进度</span><span>${target ? state.total+' / '+target : '已达最高等级'}</span></div>
+    <progress aria-label="距离下一级的开包进度" value="${target ? state.total-start : 1}" max="${target ? target-start : 1}"></progress></div>
+    <button class="secondary chest" data-action="chest" ${!chest?'disabled':''}>${chest?'领取宝箱 · '+chest+' 包':'升级宝箱'}</button>
+  </section>
+  <section class="lower"><div class="section-heading"><h2>本期角色</h2><button class="text-btn" data-view="collection">打开图鉴</button></div>
+  <div class="featured">${featured.map(card=>miniature(card)).join('')}</div></section>`;
+}
+
+function collection() {
+  const list = roster.filter(card => filter === '全部' || (filter === '已收藏' ? state.favorites.includes(card.id) : filter === card.tier));
+  return `<section class="panel"><div class="section-heading"><h1>角色图鉴</h1><span class="count">${allCount()} / ${roster.length}</span></div>
+  <progress value="${allCount()}" max="${roster.length}" aria-label="图鉴完成度"></progress>
+  <div class="filters" aria-label="筛选稀有度">${['全部','已收藏',...tiers].map(item=>`<button data-action="filter" data-filter="${item}" aria-pressed="${filter===item}">${item}</button>`).join('')}</div>
+  <div class="collection-grid">${list.length?list.map(card=>miniature(card,{locked:!state.counts[card.id],badge:'×'+state.counts[card.id]})).join(''):'<p class="empty">收藏的卡片会显示在这里。</p>'}</div></section>`;
+}
+
+function awards() {
+  const complete = achievements.filter(item => item.value() >= item.goal).length;
+  return `<section class="panel"><div class="section-heading"><h1>奖杯</h1><span class="count">${complete} / ${achievements.length}</span></div>
+  <div class="award-list">${achievements.map(item=>{
+    const claimed = state.claimed.includes(item.id);
+    const value = Math.min(item.goal,item.value());
+    return `<article class="row"><div><h2>${item.title}</h2><p>${item.desc} <span>${value}/${item.goal}</span></p></div><button class="secondary" data-action="award" data-id="${item.id}" ${claimed||value<item.goal?'disabled':''}>${claimed?'已领取':'领取 '+item.reward+' 包'}</button></article>`;
+  }).join('')}</div></section>`;
+}
+
+function rotationText() {
+  const remaining = Math.ceil((rotationMs - Date.now() % rotationMs)/1000);
+  return String(Math.floor(remaining/60)).padStart(2,'0')+':'+String(remaining%60).padStart(2,'0');
+}
+
+function market() {
+  const claimed = state.daily === dateKey();
+  const theme = themeAt(slot());
+  const stock = themeStock();
+  return `<section class="panel"><div class="section-heading"><h1>补给站</h1></div>
+    <article class="theme theme-${theme.color}">
+      <div class="theme-mark" aria-hidden="true">${theme.icon}</div>
+      <div class="theme-info"><p>轮换主题包 <time id="rotation">${rotationText()}</time></p><h2>${theme.name}</h2>
+        <p>${theme.ids.map(id=>byId(id).name).join(' · ')} 中抽取 1 张</p>
+      </div>
+      <button class="primary" data-action="theme" data-id="${slot()}" ${stock&&!opening?'':'disabled'}>${stock?'打开主题包':'本轮已开'}</button>
+    </article>
+    <div class="award-list"><article class="row"><div><h2>每日补给</h2><p>每天免费领取 5 个标准包</p></div><button class="primary" data-action="daily" ${claimed?'disabled':''}>${claimed?'今日已领':'免费领取'}</button></article>
+    <article class="row"><div><h2>碎片兑换</h2><p>每抽到一张重复卡，获得 1 枚碎片。3 枚换 1 包。</p></div><button class="secondary" data-action="exchange" ${state.scraps<3?'disabled':''}>兑换 1 包</button></article></div>
+  </section>`;
+}
+
+function render() {
+  const pages = {home,collection,awards,market};
+  balance.innerHTML = `<button class="sound-btn" data-action="sound" aria-pressed="${state.sound}" aria-label="开包音效">音效 ${state.sound?'开':'关'}</button><span title="剩余卡包">卡包 <b>${state.tickets}</b></span><span title="重复卡碎片">碎片 <b>${state.scraps}</b></span>`;
+  document.querySelectorAll('.nav [data-view]').forEach(button => {
+    if (button.dataset.view === view) button.setAttribute('aria-current','page');
+    else button.removeAttribute('aria-current');
+  });
+  main.innerHTML = pages[view]();
+}
+
+function openModal(title, html) {
+  document.querySelector('#dialog-title').textContent = title;
+  dialogContent.innerHTML = html;
+  if (!dialog.open) {
+    returningFocus = document.activeElement;
+    dialog.showModal();
+  }
+  dialog.scrollTop = 0;
+  dialog.querySelector('.close').focus();
+}
+
+function radar(ctx, centerX, centerY, radius, values, accent) {
+  function polygon(scale, scores) {
+    ctx.beginPath();
+    for (let index = 0; index < 6; index++) {
+      const angle = Math.PI/3*index-Math.PI/2;
+      const size = radius*scale*(scores ? scores[index]/100 : 1);
+      const x = centerX+Math.cos(angle)*size;
+      const y = centerY+Math.sin(angle)*size;
+      if (index === 0) ctx.moveTo(x,y);
+      else ctx.lineTo(x,y);
+    }
+    ctx.closePath();
+  }
+  ctx.strokeStyle = '#746383';
+  ctx.lineWidth = 1;
+  for (const scale of [.25,.5,.75,1]) {
+    polygon(scale);
+    ctx.stroke();
+  }
+  for (let index = 0; index < 6; index++) {
+    const angle = Math.PI/3*index-Math.PI/2;
+    ctx.beginPath();
+    ctx.moveTo(centerX,centerY);
+    ctx.lineTo(centerX+Math.cos(angle)*radius,centerY+Math.sin(angle)*radius);
+    ctx.stroke();
+  }
+  polygon(1,values);
+  ctx.fillStyle = accent+'54';
+  ctx.fill();
+  ctx.strokeStyle = accent;
+  ctx.lineWidth = 2;
+  ctx.stroke();
+}
+
+const accents = {N:'#e3dcec',R:'#afd1ff',SR:'#dabaff',SSR:'#ffd398',UR:'#e0fc83'};
+
+function details(card) {
+  const count = state.counts[card.id] || 0;
+  const favorite = state.favorites.includes(card.id);
+  openModal('角色档案 · '+card.serial,`<div class="detail tier-${card.tier}">
+    <div class="detail-art"><img src="${card.art}" alt="${card.name}的角色图片"><span class="rank">${card.tier}</span></div>
+    <section class="detail-copy"><p class="role">${card.role}</p><h3>${card.name}</h3><blockquote>「${card.quote}」</blockquote>
+    <p class="skill">专属技能 <strong>${card.skill}</strong></p>
+    <div class="profile-stats"><canvas class="radar" width="144" height="144" aria-hidden="true"></canvas><div class="stats">${stats.map((label,i)=>`<div><span>${label}</span><meter min="0" max="100" value="${card.values[i]}" aria-label="${label}"></meter><b>${card.values[i]}</b></div>`).join('')}</div></div>
+    </section></div><div class="dialog-actions">
+    ${count?`<button class="secondary" data-action="favorite" data-id="${card.id}" aria-pressed="${favorite}">${favorite?'取消收藏':'收藏卡片'}</button>`:''}
+    <button class="secondary" data-action="export" data-id="${card.id}">保存卡图</button>
+    <button class="primary" data-action="share" data-id="${card.id}">分享卡片</button>
+    ${state.latest.includes(card.id)?'<button class="text-btn" data-action="last-pack">返回开包</button>':''}
+    </div>`);
+  radar(dialogContent.querySelector('.radar').getContext('2d'),72,72,65,card.values,accents[card.tier]);
+}
+
+function results() {
+  openModal('本次开包 · '+state.latestLabel,`<div class="results-grid">${state.latest.map((id,index)=>miniature(byId(id),{badge:state.latestNew[index]?'新卡':''})).join('')}</div>
+  <div class="dialog-actions"><button class="primary" data-action="draw" data-count="1" ${state.tickets?'':'disabled'}>再开一包</button>
+  ${state.tickets>=10?'<button class="secondary" data-action="draw" data-count="10">再开十包</button>':''}</div>`);
+}
+
+function reveal() {
+  const index = state.latestFlipped;
+  const count = state.latest.length;
+  const back = '<span class="card-back-mark" aria-hidden="true">✳</span><span>群像档案</span>';
+  if (index >= count) {
+    results();
+    return;
+  }
+  if (!dialog.open) openModal(state.latestLabel,'<div class="reveal"></div>');
+  document.querySelector('#dialog-title').textContent = state.latestLabel;
+  if (!dialogContent.querySelector('.reveal')) dialogContent.innerHTML = '<div class="reveal"></div>';
+  dialogContent.querySelector('.reveal').innerHTML = `<p class="reveal-count">待揭第 ${index+1} 张 · 共 ${count} 张</p>
+  <button class="card-back" data-action="flip" aria-label="翻开第 ${index+1} 张卡片">${back}</button>
+  <div class="reveal-actions">${count>1?'<button class="text-btn" data-action="reveal-all">全部揭晓</button>':''}</div>`;
+  dialogContent.querySelector('.card-back').focus();
+}
+
+function flip() {
+  const index = state.latestFlipped;
+  const card = byId(state.latest[index]);
+  const panel = dialogContent.querySelector('.reveal');
+  if (!card || !panel) return;
+  state.latestFlipped++;
+  save();
+  playSound('flip',card.tier);
+  const more = state.latestFlipped < state.latest.length;
+  panel.innerHTML = `<p class="reveal-count" aria-live="polite">第 ${index+1} / ${state.latest.length} 张${state.latestNew[index]?' · 新卡入册':''}</p>
+    <div class="flipped tier-${card.tier}">${miniature(card,{active:false,badge:state.latestNew[index]?'新卡':''})}
+    <p>「${card.quote}」</p></div>
+    <div class="reveal-actions"><button class="primary" data-action="${more?'next-flip':'results'}">${more?'下一张':'查看结果'}</button>
+    <button class="secondary" data-action="card" data-id="${card.id}">查看档案</button>
+    ${more?'<button class="text-btn" data-action="reveal-all">全部揭晓</button>':''}</div>`;
+  panel.querySelector('.primary').focus();
+}
+
+function pickStandard() {
+  const roll = Math.random()*100;
+  let cumulative = 0;
+  let tier = tiers[odds.findIndex(weight => (cumulative+=weight) > roll)] || 'UR';
+  if (state.drought >= 79) tier = 'UR';
+  else if (state.rareDrought >= 14 && tiers.indexOf(tier) < 3) tier = 'SSR';
+  state.drought = tier === 'UR' ? 0 : state.drought+1;
+  state.rareDrought = tiers.indexOf(tier) >= 3 ? 0 : state.rareDrought+1;
+  const pool = roster.filter(card => card.tier === tier);
+  return pool[Math.floor(Math.random()*pool.length)];
+}
+
+function pickTheme(theme) {
+  const pool = theme.ids.map(byId);
+  const weights = pool.map(card => [48,30,18,8,2][tiers.indexOf(card.tier)]);
+  const total = weights.reduce((sum, weight) => sum+weight,0);
+  let roll = Math.random()*total;
+  return pool[weights.findIndex(weight => (roll-=weight)<0)];
+}
+
+async function draw(amount, themeSlot) {
+  const themed = Number.isInteger(themeSlot);
+  const theme = themed ? themeAt(themeSlot) : null;
+  if (opening || ![1,10].includes(amount)) return;
+  if (themed ? themeSlot !== slot() || !themeStock() : state.tickets < amount) return;
+  opening = true;
+  playSound('tear');
+  const levelBefore = currentLevel();
+  if (dialog.open) dialog.close();
+  if (!themed) view = 'home';
+  const fresh = [];
+  state.latestLabel = theme ? theme.name : '标准包';
+  state.latestFlipped = 0;
+  if (themed) {
+    state.lastTheme = themeSlot;
+    state.themeDraws++;
+  } else state.tickets -= amount;
+  state.total += amount;
+  state.latest = Array.from({length:amount}, () => {
+    const {id} = theme ? pickTheme(theme) : pickStandard();
+    fresh.push(!state.counts[id]);
+    if (state.counts[id]) state.scraps++;
+    state.counts[id] = (state.counts[id] || 0)+1;
+    return id;
+  });
+  state.latestNew = fresh;
+  save();
+  render();
+  if (!matchMedia('(prefers-reduced-motion: reduce)').matches) await new Promise(resolve=>setTimeout(resolve,510));
+  opening = false;
+  render();
+  reveal();
+  if (saveWarning) say('当前浏览器无法保存进度');
+  else if (currentLevel()>levelBefore) say('升到 Lv. '+currentLevel()+'，宝箱可领取');
+}
+
+async function share(card) {
+  const url = new URL(location.href);
+  url.hash = 'card-' + card.serial;
+  try {
+    if (navigator.share) await navigator.share({title:card.name+' · 群像档案',text:'我在群像档案里翻到了 '+card.name,url:url.href});
+    else {
+      await navigator.clipboard.writeText(url.href);
+      say('卡片链接已复制');
+    }
+  } catch (error) {
+    if (error.name !== 'AbortError') {
+      openModal('分享卡片', '<p>复制下面的链接即可分享。</p><input class="share-field" aria-label="卡片链接" readonly>');
+      const field = dialogContent.querySelector('input');
+      field.value = url.href;
+      field.select();
+    }
+  }
+}
+
+async function exportCard(card) {
+  const pic = new Image();
+  pic.src = card.art;
+  try {
+    await pic.decode();
+    const canvas = document.createElement('canvas');
+    canvas.width = 720; canvas.height = 1160;
+    const ctx = canvas.getContext('2d');
+    const accent = accents[card.tier];
+    const gradient = ctx.createLinearGradient(0,0,720,1160);
+    gradient.addColorStop(0,'#332747'); gradient.addColorStop(1,'#12101c');
+    ctx.fillStyle = gradient; ctx.fillRect(0,0,720,1160);
+    ctx.strokeStyle = accent; ctx.lineWidth = 2; ctx.strokeRect(22,22,676,1116);
+    ctx.fillStyle = accent; ctx.font = 'bold 25px sans-serif';
+    ctx.fillText('群像档案 / '+card.serial,52,75);
+    ctx.textAlign = 'right'; ctx.fillText(card.tier,668,75); ctx.textAlign = 'left';
+    const size = Math.min(pic.naturalWidth,pic.naturalHeight);
+    ctx.drawImage(pic,(pic.naturalWidth-size)/2,(pic.naturalHeight-size)/2,size,size,52,102,616,616);
+    ctx.fillStyle = accent; ctx.font = '24px sans-serif'; ctx.fillText(card.role,52,762);
+    ctx.fillStyle = '#fff'; ctx.font = 'bold 62px sans-serif'; ctx.fillText(card.name,52,833);
+    ctx.font = '25px sans-serif'; ctx.fillText('「'+card.quote+'」',52,889,616);
+    ctx.fillStyle = accent; ctx.font = 'bold 23px sans-serif'; ctx.fillText('专属技能  '+card.skill,52,930);
+    radar(ctx,560,1020,76,card.values,accent);
+    ctx.font = '22px sans-serif';
+    stats.forEach((label,index) => {
+      ctx.fillText(label+' '+card.values[index],52+(index%3)*125,1005+Math.floor(index/3)*43);
+    });
+    const file = await new Promise(resolve => canvas.toBlob(resolve,'image/png'));
+    const href = URL.createObjectURL(file);
+    const link = document.createElement('a');
+    link.href = href; link.download = '群像档案-'+card.serial+'-'+card.name+'.png';
+    link.click();
+    setTimeout(() => URL.revokeObjectURL(href), 2000);
+  } catch {
+    say('卡图暂时无法保存');
+  }
+}
+
+function readHash() {
+  const match = /^#card-(\d{2})$/.exec(location.hash);
+  const card = match && byId(match[1]);
+  if (card) details(card);
+}
+
+document.addEventListener('click', event => {
+  const button = event.target.closest('button, .brand');
+  if (!button || button.disabled) return;
+  if (button.dataset.view || button.classList.contains('brand')) {
+    event.preventDefault();
+    if (opening) return;
+    view = button.dataset.view || 'home';
+    render();
+    if (!button.closest('.nav') && !button.classList.contains('brand')) main.focus();
+    return;
+  }
+  const {action, id, count} = button.dataset;
+  const card = byId(id);
+  switch (action) {
+    case 'draw': draw(Number(count)); break;
+    case 'theme': draw(1,Number(id)); break;
+    case 'flip': flip(); break;
+    case 'next-flip':
+    case 'last-pack': reveal(); break;
+    case 'reveal-all':
+      state.latestFlipped = state.latest.length; save(); results(); break;
+    case 'sound':
+      state.sound = !state.sound; save(); render();
+      document.querySelector('.sound-btn').focus();
+      playSound('flip','R'); break;
+    case 'chest': {
+      const reward = chestReward();
+      if (!reward) break;
+      state.levelClaimed = currentLevel(); state.tickets += reward;
+      save(); render(); say('升级宝箱开出 '+reward+' 包'); break;
+    }
+    case 'card': details(card); break;
+    case 'results': results(); break;
+    case 'close': dialog.close(); break;
+    case 'odds':
+      openModal('掉率与保底',`<div class="odds-grid">${tiers.map((tier,i)=>`<div class="tier-${tier}"><b>${tier}</b><span>${odds[i]}%</span></div>`).join('')}</div><ul class="rules"><li>连续 14 抽没出 SSR 或 UR，第 15 抽至少为 SSR。</li><li>连续 79 抽没出 UR，第 80 抽必出 UR。</li><li>保底仅计标准包。主题包按卡种加权，独立抽取。</li><li>重复卡计入图鉴，并额外给 1 枚碎片。</li></ul>`);
+      break;
+    case 'share': share(card); break;
+    case 'export': exportCard(card); break;
+    case 'favorite':
+      if (!state.counts[id]) break;
+      state.favorites = state.favorites.includes(card.id) ? state.favorites.filter(item=>item!==card.id) : [...state.favorites,card.id];
+      save(); details(card); render(); dialogContent.querySelector('[data-action="favorite"]').focus();
+      break;
+    case 'filter':
+      filter = button.dataset.filter; render();
+      main.querySelector('[aria-pressed="true"]')?.focus();
+      break;
+    case 'daily':
+      if (state.daily === dateKey()) break;
+      state.daily = dateKey(); state.tickets+=5; save(); render(); say('已补给 5 包'); break;
+    case 'exchange':
+      if (state.scraps<3) break;
+      state.scraps-=3; state.tickets++; state.spent++; save(); render(); say('已兑换 1 包'); break;
+    case 'award': {
+      const item = achievements.find(entry=>entry.id===id);
+      if (!item || state.claimed.includes(id) || item.value()<item.goal) break;
+      state.claimed.push(id); state.tickets+=item.reward; save(); render(); say('已领取 '+item.reward+' 包');
+      break;
+    }
+  }
+});
+
+let gesture;
+document.addEventListener('pointerdown', event => {
+  const pack = event.target.closest('.foil');
+  if (!pack || pack.disabled || !event.isPrimary) return;
+  gesture = {pack, start:event.clientX, pointer:event.pointerId};
+  pack.setPointerCapture(event.pointerId);
+});
+document.addEventListener('pointermove', event => {
+  if (gesture?.pointer !== event.pointerId) return;
+  gesture.pack.style.setProperty('--pull', Math.max(0,Math.min(100,event.clientX-gesture.start))+'px');
+});
+document.addEventListener('pointerup', event => {
+  if (gesture?.pointer !== event.pointerId) return;
+  const {pack,start} = gesture;
+  gesture = undefined;
+  pack.style.removeProperty('--pull');
+  if (event.clientX-start>46) draw(1);
+});
+document.addEventListener('pointercancel', () => {
+  gesture?.pack.style.removeProperty('--pull');
+  gesture = undefined;
+});
+dialog.addEventListener('close', () => {
+  if (dialog.open) return;
+  if (returningFocus?.isConnected) returningFocus.focus();
+  else main.focus();
+  if (/^#card-\d{2}$/.test(location.hash)) history.replaceState(null,'',location.pathname+location.search);
+});
+window.addEventListener('hashchange', readHash);
+document.addEventListener('keydown', event => {
+  if (!dialog.open || !dialogContent.querySelector('.reveal')) return;
+  if (event.key === 'ArrowRight') {
+    event.preventDefault();
+    dialogContent.querySelector('.card-back, .reveal-actions .primary')?.click();
+  }
+});
+function refreshCountdown() {
+  const time = document.querySelector('#rotation');
+  if (!time) return;
+  const button = main.querySelector('[data-action="theme"]');
+  if (Number(button.dataset.id)!==slot() && !opening) render();
+  else time.textContent = rotationText();
+}
+setInterval(refreshCountdown,1000);
+window.addEventListener('focus', () => {if (view==='market' && !dialog.open) render();});
+render();
+readHash();
