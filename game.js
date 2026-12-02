@@ -13,7 +13,15 @@ const roster = [
   ['香菜','UR','绿叶本体','香菜觉得你很不错哦。',[99,84,96,98,100,97]],
   ['老腊肉','SR','花束特派员','花拿着。我找这个角度找了半天。',[76,66,83,80,90,67]],
   ['🥚姐','N','夜景巡游者','灯还亮着，再绕一圈吧。',[58,71,65,52,68,74]],
-  ['皱纹说','N','螺旋观察员','稍等，这个话题马上绕回来了。',[72,82,60,50,49,66]]
+  ['皱纹说','N','螺旋观察员','稍等，这个话题马上绕回来了。',[72,82,60,50,49,66]],
+  ['01-','R','零号影像校对员','等一下，这一张的表情才算数。',[63,88,74,64,82,92]],
+  ['群主','SSR','档案室掌灯人','钥匙我收着，你们随时回来。',[85,95,78,97,83,84]],
+  ['老知青','SR','海堤守潮人','等潮水退下去，路就显出来了。',[83,90,72,64,79,77]],
+  ['小羊','R','围巾缝补师','风大了，把另一条也带上。',[66,73,96,61,85,91]],
+  ['uen','SR','星屑装订师','别急，蓝色这一页还没干。',[62,90,87,69,89,92]],
+  ['文具盒','SSR','蓝夜绘图员','留一支没削的笔，明天用。',[76,97,75,84,86,95]],
+  ['周伪人','N','浮标巡检员','今天的浪到肩膀，刚刚好。',[76,61,90,67,74,75]],
+  ['番茄','N','夜市收摊员','我鬼混回来了。汤还热吗？',[68,66,92,63,77,70]]
 ].map(([name, tier, role, quote, values], index) => ({
   id: index+1, serial: String(index+1).padStart(2,'0'), name, tier, role, quote, values,
   ...profiles[index],
@@ -46,7 +54,9 @@ const levels = [
 const themes = [
   {name: '午夜电台', ids: [5,9,3,10], color: 'violet', icon: '◉'},
   {name: '街角放映', ids: [2,6,8,4], color: 'blue', icon: '◫'},
-  {name: '桃园来信', ids: [1,7,4,10], color: 'gold', icon: '✦'}
+  {name: '桃园来信', ids: [1,7,4,10], color: 'gold', icon: '✦'},
+  {name: '海风寄存处', ids: [13,14,15,17], color: 'blue', icon: '◉'},
+  {name: '档案室夜班', ids: [11,12,16,18], color: 'gold', icon: '✦'}
 ];
 const rotationMs = 30 * 60 * 1000;
 const slot = () => Math.floor(Date.now() / rotationMs);
@@ -107,7 +117,8 @@ const dateKey = () => new Date().toLocaleDateString('sv-SE');
 const achievements = [
   {id:'first', title:'开门见山', desc:'打开第一包', value:() => state.total, goal:1, reward:1},
   {id:'half', title:'半数到场', desc:'集齐 5 位群友', value:allCount, goal:5, reward:3},
-  {id:'team', title:'全员到齐', desc:'集齐全部 10 位群友', value:allCount, goal:10, reward:10},
+  {id:'team', title:'全员到齐', desc:'集齐任意 10 位群友', value:allCount, goal:10, reward:10},
+  {id:'full-roster', title:'十八席同桌', desc:'集齐全部 '+roster.length+' 位群友', value:allCount, goal:roster.length, reward:12},
   {id:'rare', title:'闪了一下', desc:'获得任意 SSR 或 UR', value:() => roster.filter(card => ['SSR','UR'].includes(card.tier) && state.counts[card.id]).length, goal:1, reward:3},
   {id:'green', title:'香菜的青睐', desc:'抽中 UR 香菜', value:() => state.counts[7] || 0, goal:1, reward:5},
   {id:'fav', title:'有点偏心', desc:'收藏 3 张不同卡牌', value:() => state.favorites.length, goal:3, reward:2},
@@ -148,7 +159,7 @@ function home() {
   const target = levels[level]?.opens;
   const chest = chestReward();
   return `<section class="hero">
-    <div class="hero-copy"><p class="hero-series">群像档案　/　第一辑</p><h1>拆一包，<br>遇见一生</h1><p class="hero-caption">从十份群友档案里抽出一张。<br>翻到那一刻，看看他们正在想什么。</p>
+    <div class="hero-copy"><p class="hero-series">群像档案　/　第一辑</p><h1>拆一包，<br>遇见一生</h1><p class="hero-caption">从 ${roster.length} 份群友档案里抽出一张。<br>翻到那一刻，看看他们正在想什么。</p>
       <div class="open-controls"><button class="primary" data-action="draw" data-count="1" ${opening||!state.tickets?'disabled':''}>开一包</button>
       <button class="secondary" data-action="draw" data-count="10" ${opening||state.tickets<10?'disabled':''}>十连开</button></div>
       <div class="hero-meta"><button class="text-btn" data-action="odds">掉率与保底</button>
@@ -286,7 +297,7 @@ function details(card) {
   openModal('群像档案 / '+card.serial,`<article class="detail tier-${card.tier}">
     <div class="detail-art">
       <img src="${card.art}" alt="${card.name}的角色图片">
-      <div class="portrait-marks"><span class="portrait-id">GA · ${card.serial} / 10</span><span class="rank">${card.tier}</span></div>
+      <div class="portrait-marks"><span class="portrait-id">GA · ${card.serial} / ${roster.length}</span><span class="rank">${card.tier}</span></div>
       <div class="portrait-name"><span>${card.role}</span><h3>${card.name}</h3><p>「${card.quote}」</p></div>
     </div>
     <section class="detail-copy">
@@ -462,7 +473,7 @@ async function exportCard(card) {
     ctx.strokeStyle = accent; ctx.lineWidth = 2; ctx.strokeRect(21,21,858,1378);
     ctx.strokeStyle = '#6b7659'; ctx.lineWidth = 1; ctx.strokeRect(31,31,838,1358);
     ctx.fillStyle = accent; ctx.font = 'bold 25px sans-serif';
-    ctx.fillText('群像档案   /   GA · '+card.serial+' / 10',52,77);
+    ctx.fillText('群像档案   /   GA · '+card.serial+' / '+roster.length,52,77);
     ctx.textAlign = 'right'; ctx.fillText(card.tier,848,77); ctx.textAlign = 'left';
     const factor = Math.max(796/pic.naturalWidth,555/pic.naturalHeight);
     const sourceWidth = 796/factor;
