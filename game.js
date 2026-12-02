@@ -95,7 +95,7 @@ function playSound(kind, tier) {
 }
 
 const storageKey = 'group-archive-v1';
-const initial = () => ({tickets:10, total:0, spent:0, scraps:0, drought:0, rareDrought:0, counts:{}, favorites:[], claimed:[], daily:'', latest:[], latestNew:[], latestLabel:'标准包', latestFlipped:0, levelClaimed:1, lastTheme:-1, themeDraws:0, sound:false, history:[], mission:{day:'',best:0,cleared:false}, missionWins:0});
+const initial = () => ({tickets:10, total:0, spent:0, scraps:0, drought:0, rareDrought:0, counts:{}, favorites:[], claimed:[], daily:'', latest:[], latestNew:[], latestLabel:'标准包', latestFlipped:0, levelClaimed:1, lastTheme:-1, themeDraws:0, sound:false, history:[], mission:{day:'',best:0,cleared:false}, missionWins:0, openDay:'', dailyOpens:0});
 function load() {
   try {
     const saved = JSON.parse(localStorage.getItem(storageKey));
@@ -125,9 +125,25 @@ let lineup = [];
 
 const allCount = () => roster.filter(card => state.counts[card.id]).length;
 const byId = id => roster.find(card => card.id === Number(id));
-const dateKey = () => new Date().toLocaleDateString('sv-SE');
 const missionDate = new Intl.DateTimeFormat('sv-SE',{timeZone:'Asia/Shanghai'});
 const missionDay = () => missionDate.format(new Date());
+const dailyDrawLimit = 20;
+const dailySupply = 5;
+const dailyDraws = (record = state, day = missionDay()) => record.openDay===day ? record.dailyOpens : 0;
+const remainingDraws = () => Math.max(0,dailyDrawLimit-dailyDraws());
+const canOpenStandard = amount => !opening&&state.tickets>=amount&&remainingDraws()>=amount;
+
+function resetTime() {
+  const dayMs = 86400000;
+  const until = Math.ceil((dayMs-(Date.now()+28800000)%dayMs)/1000);
+  return [Math.floor(until/3600),Math.floor(until%3600/60),until%60].map(value=>String(value).padStart(2,'0')).join(':');
+}
+
+function openingLimit() {
+  const left = remainingDraws();
+  return `<div class="opening-limit"><span>今日已开 <b>${dailyDraws()} / ${dailyDrawLimit}</b></span><span>${left?'还可开 '+left+' 张':'今日已达上限'} · <time data-draw-reset>${resetTime()}</time> 后重置</span></div>`;
+}
+
 const assignments = [
   {title:'赶在涨潮前', attributes:[0,1], detail:'海堤的路标还没收齐，派三个人赶在涨潮前往返。'},
   {title:'夜间开馆', attributes:[2,3], detail:'档案室今晚延长开放，派三个人招呼从各处赶来的访客。'},
@@ -219,16 +235,17 @@ function home() {
   const start = levels[level-1].opens;
   const target = levels[level]?.opens;
   const chest = chestReward();
-  return `<section class="hero">
+  return `<section class="hero" data-opening-day="${missionDay()}">
     <div class="hero-copy"><p class="hero-series">群像档案　/　第一辑</p><h1>拆一包，<br>遇见一生</h1><p class="hero-caption">从 ${roster.length} 份群友档案里抽出一张。<br>翻到那一刻，看看他们正在想什么。</p>
-      <div class="open-controls"><button class="primary" data-action="draw" data-count="1" ${opening||!state.tickets?'disabled':''}>开一包</button>
-      <button class="secondary" data-action="draw" data-count="10" ${opening||state.tickets<10?'disabled':''}>十连开</button></div>
+      <div class="open-controls"><button class="primary" data-action="draw" data-count="1" ${!canOpenStandard(1)?'disabled':''}>开一包</button>
+      <button class="secondary" data-action="draw" data-count="10" ${!canOpenStandard(10)?'disabled':''}>十连开</button></div>
       <div class="hero-meta"><button class="text-btn" data-action="odds">掉率与保底</button>
       ${state.latest.length?'<button class="text-btn" data-action="last-pack">上次开包</button>':''}
       <button class="text-btn" data-action="history">开包日志</button></div>
-      ${!state.tickets?'<button class="text-btn supply-link" data-view="market">到补给站领卡包</button>':''}
+      ${openingLimit()}
+      ${!state.tickets&&remainingDraws()?'<button class="text-btn supply-link" data-view="market">到补给站领卡包</button>':''}
     </div>
-    <div class="pack-stage"><button class="foil photo-foil ${opening?'tearing':''}" data-action="draw" data-count="1" aria-label="拆开一包，可向右拖动封条" ${opening||!state.tickets?'disabled':''}><img src="art/booster.webp" alt="" fetchpriority="high"><span class="foil-seal">点按或向右撕开 · 1 张</span></button></div>
+    <div class="pack-stage"><button class="foil photo-foil ${opening?'tearing':''}" data-action="draw" data-count="1" aria-label="拆开一包，可向右拖动封条" ${!canOpenStandard(1)?'disabled':''}><img src="art/booster.webp" alt="" fetchpriority="high"><span class="foil-seal">点按或向右撕开 · 1 张</span></button></div>
   </section>
   <section class="level-panel" aria-label="开包等级">
     <div class="level-badge"><span>等级</span><b>Lv. ${level}</b></div>
@@ -265,18 +282,20 @@ function rotationText() {
 }
 
 function market() {
-  const claimed = state.daily === dateKey();
+  const claimed = state.daily === missionDay();
   const theme = themeAt(slot());
   const stock = themeStock();
-  return `<section class="panel"><div class="section-heading"><h1>补给站</h1></div>
+  const canClaim = stock&&!opening&&remainingDraws()>0;
+  return `<section class="panel" data-opening-day="${missionDay()}"><div class="section-heading"><h1>补给站</h1></div>
+    ${openingLimit()}
     <article class="theme theme-${theme.color}">
       <div class="theme-mark" aria-hidden="true">${theme.icon}</div>
-      <div class="theme-info"><p>轮换主题包 <time id="rotation">${rotationText()}</time></p><h2>${theme.name}</h2>
+      <div class="theme-info"><p>每轮限开 1 张 · 轮换倒计时 <time id="rotation">${rotationText()}</time></p><h2>${theme.name}</h2>
         <p>${theme.ids.map(id=>byId(id).name).join(' · ')} 中抽取 1 张</p>
       </div>
-      <button class="primary" data-action="theme" data-id="${slot()}" ${stock&&!opening?'':'disabled'}>${stock?'打开主题包':'本轮已开'}</button>
+      <button class="primary" data-action="theme" data-id="${slot()}" ${canClaim?'':'disabled'}>${!remainingDraws()?'今日已达上限':stock?'打开主题包':'本轮已开'}</button>
     </article>
-    <div class="award-list"><article class="row"><div><h2>每日补给</h2><p>每天免费领取 5 个标准包</p></div><button class="primary" data-action="daily" ${claimed?'disabled':''}>${claimed?'今日已领':'免费领取'}</button></article>
+    <div class="award-list"><article class="row"><div><h2>每日补给</h2><p>每天免费领取 ${dailySupply} 个标准包，按北京时间零点刷新</p></div><button class="primary" data-action="daily" ${claimed?'disabled':''}>${claimed?'今日已领':'免费领取'}</button></article>
     <article class="row"><div><h2>碎片兑换</h2><p>每抽到一张重复卡，获得 1 枚碎片。3 枚换 1 包。</p></div><button class="secondary" data-action="exchange" ${state.scraps<3?'disabled':''}>兑换 1 包</button></article></div>
   </section>`;
 }
@@ -464,8 +483,8 @@ function historyEntry(index) {
 
 function results() {
   openModal('本次开包 · '+state.latestLabel,`<div class="results-grid">${state.latest.map((id,index)=>miniature(byId(id),{badge:state.latestNew[index]?'新卡':''})).join('')}</div>
-  <div class="dialog-actions"><button class="primary" data-action="draw" data-count="1" ${state.tickets?'':'disabled'}>再开一包</button>
-  ${state.tickets>=10?'<button class="secondary" data-action="draw" data-count="10">再开十包</button>':''}</div>`);
+  <div class="dialog-actions"><button class="primary" data-action="draw" data-count="1" ${canOpenStandard(1)?'':'disabled'}>再开一包</button>
+  ${canOpenStandard(10)?'<button class="secondary" data-action="draw" data-count="10">再开十包</button>':''}</div>`);
 }
 
 function reveal() {
@@ -496,7 +515,7 @@ function flip() {
   const more = state.latestFlipped < state.latest.length;
   panel.innerHTML = `<p class="reveal-count" aria-live="polite">第 ${index+1} / ${state.latest.length} 张${state.latestNew[index]?' · 新卡入册':''}</p>
     <div class="flipped tier-${card.tier}">${miniature(card,{active:false,badge:state.latestNew[index]?'新卡':''})}
-    <p>「${card.wish}」</p></div>
+    <p class="flip-life">抽中时 ${duration(card.age)} · 还剩 ${duration(card.lifespan-card.age)}</p><p>「${card.wish}」</p></div>
     <div class="reveal-actions"><button class="primary" data-action="${more?'next-flip':'results'}">${more?'下一张':'查看结果'}</button>
     <button class="secondary" data-action="card" data-id="${card.id}">查看档案</button>
     ${more?'<button class="text-btn" data-action="reveal-all">全部揭晓</button>':''}</div>`;
@@ -526,7 +545,13 @@ function pickTheme(theme) {
 async function draw(amount, themeSlot) {
   const themed = Number.isInteger(themeSlot);
   const theme = themed ? themeAt(themeSlot) : null;
-  if (opening || ![1,10].includes(amount)) return;
+  const day = missionDay();
+  const opened = dailyDraws(state,day);
+  if (opening || ![1,10].includes(amount) || (themed&&amount!==1)) return;
+  if (opened+amount>dailyDrawLimit) {
+    say('今日可开 '+(dailyDrawLimit-opened)+' 张');
+    return;
+  }
   if (themed ? themeSlot !== slot() || !themeStock() : state.tickets < amount) return;
   opening = true;
   playSound('tear');
@@ -541,6 +566,8 @@ async function draw(amount, themeSlot) {
     state.themeDraws++;
   } else state.tickets -= amount;
   state.total += amount;
+  state.openDay = day;
+  state.dailyOpens = opened+amount;
   state.latest = Array.from({length:amount}, () => {
     const {id} = theme ? pickTheme(theme) : pickStandard();
     fresh.push(!state.counts[id]);
@@ -564,7 +591,7 @@ async function share(card) {
   const url = new URL(location.href);
   url.hash = 'card-' + card.serial;
   try {
-    if (navigator.share) await navigator.share({title:card.name+' · 群像档案',text:'我在群像档案里翻到了 '+card.name,url:url.href});
+    if (navigator.share) await navigator.share({title:card.name+' · 群像档案',text:card.name+' · '+card.tier+'\n此刻的愿望「'+card.wish+'」\n还能活 '+duration(card.lifespan-card.age),url:url.href});
     else {
       await navigator.clipboard.writeText(url.href);
       say('卡片链接已复制');
@@ -723,7 +750,7 @@ document.addEventListener('click', event => {
     case 'mission-submit': submitMission(); break;
     case 'close': dialog.close(); break;
     case 'odds':
-      openModal('掉率与保底',`<p class="pity-progress">标准包 · 最迟再抽 <b>${15-state.rareDrought}</b> 张出 SSR 或以上，最迟再抽 <b>${80-state.drought}</b> 张出 UR。</p><div class="odds-grid">${tiers.map((tier,i)=>`<div class="tier-${tier}"><b>${tier}</b><span>${odds[i]}%</span></div>`).join('')}</div><ul class="rules"><li>连续 14 抽没出 SSR 或 UR，第 15 抽至少为 SSR。</li><li>连续 79 抽没出 UR，第 80 抽必出 UR。</li><li>保底仅计标准包。主题包按卡种加权，独立抽取。</li><li>重复卡计入图鉴，并额外给 1 枚碎片。</li></ul>`);
+      openModal('掉率与保底',`<p class="pity-progress">标准包 · 最迟再抽 <b>${15-state.rareDrought}</b> 张出 SSR 或以上，最迟再抽 <b>${80-state.drought}</b> 张出 UR。</p><div class="odds-grid">${tiers.map((tier,i)=>`<div class="tier-${tier}"><b>${tier}</b><span>${odds[i]}%</span></div>`).join('')}</div><ul class="rules"><li>连续 14 抽没出 SSR 或 UR，第 15 抽至少为 SSR。</li><li>连续 79 抽没出 UR，第 80 抽必出 UR。</li><li>保底仅计标准包。主题包按卡种加权，独立抽取。</li><li>标准包、十连和主题包合计每日最多揭出 ${dailyDrawLimit} 张，十连按 10 张计。卡包可以留到第二天。</li><li>重复卡计入图鉴，并额外给 1 枚碎片。</li></ul>`);
       break;
     case 'share': share(card); break;
     case 'export': exportCard(card); break;
@@ -737,8 +764,8 @@ document.addEventListener('click', event => {
       main.querySelector('[aria-pressed="true"]')?.focus();
       break;
     case 'daily':
-      if (state.daily === dateKey()) break;
-      state.daily = dateKey(); state.tickets+=5; save(); render(); say('已补给 5 包'); break;
+      if (state.daily === missionDay()) break;
+      state.daily = missionDay(); state.tickets+=dailySupply; save(); render(); say('已补给 '+dailySupply+' 包'); break;
     case 'exchange':
       if (state.scraps<3) break;
       state.scraps-=3; state.tickets++; state.spent++; save(); render(); say('已兑换 1 包'); break;
@@ -788,11 +815,17 @@ document.addEventListener('keydown', event => {
   }
 });
 function refreshCountdown() {
+  const openingDay = main.querySelector('[data-opening-day]');
+  const themeButton = main.querySelector('[data-action="theme"]');
+  if (!opening && ((openingDay && openingDay.dataset.openingDay!==missionDay()) ||
+      (themeButton && Number(themeButton.dataset.id)!==slot()))) {
+    render();
+    return;
+  }
   const time = document.querySelector('#rotation');
-  if (!time) return;
-  const button = main.querySelector('[data-action="theme"]');
-  if (Number(button.dataset.id)!==slot() && !opening) render();
-  else time.textContent = rotationText();
+  if (time) time.textContent = rotationText();
+  const reset = main.querySelector('[data-draw-reset]');
+  if (reset) reset.textContent = resetTime();
 }
 setInterval(refreshCountdown,1000);
 window.addEventListener('focus', () => {if (view==='market' && !dialog.open) render();});
