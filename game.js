@@ -95,11 +95,16 @@ function playSound(kind, tier) {
 }
 
 const storageKey = 'group-archive-v1';
-const initial = () => ({tickets:10, total:0, spent:0, scraps:0, drought:0, rareDrought:0, counts:{}, favorites:[], claimed:[], daily:'', latest:[], latestNew:[], latestLabel:'标准包', latestFlipped:0, levelClaimed:1, lastTheme:-1, themeDraws:0, sound:false});
+const initial = () => ({tickets:10, total:0, spent:0, scraps:0, drought:0, rareDrought:0, counts:{}, favorites:[], claimed:[], daily:'', latest:[], latestNew:[], latestLabel:'标准包', latestFlipped:0, levelClaimed:1, lastTheme:-1, themeDraws:0, sound:false, history:[], mission:{day:'',best:0,cleared:false}, missionWins:0});
 function load() {
   try {
     const saved = JSON.parse(localStorage.getItem(storageKey));
-    return saved ? {...initial(), ...saved} : initial();
+    if (!saved) return initial();
+    const record = {...initial(), ...saved};
+    if (!saved.history && record.latest.length) {
+      record.history = [{label:record.latestLabel, ids:record.latest, fresh:record.latestNew, at:null}];
+    }
+    return record;
   } catch {
     return initial();
   }
@@ -115,10 +120,59 @@ let filter = '全部';
 let opening = false;
 let notification;
 let returningFocus;
+let activeMission;
+let lineup = [];
 
 const allCount = () => roster.filter(card => state.counts[card.id]).length;
 const byId = id => roster.find(card => card.id === Number(id));
 const dateKey = () => new Date().toLocaleDateString('sv-SE');
+const missionDate = new Intl.DateTimeFormat('sv-SE',{timeZone:'Asia/Shanghai'});
+const missionDay = () => missionDate.format(new Date());
+const assignments = [
+  {title:'赶在涨潮前', attributes:[0,1], detail:'海堤的路标还没收齐，派三个人赶在涨潮前往返。'},
+  {title:'夜间开馆', attributes:[2,3], detail:'档案室今晚延长开放，派三个人招呼从各处赶来的访客。'},
+  {title:'临时放映', attributes:[1,5], detail:'街角的幕布刚挂好，派三个人把最后一场放映安排妥当。'},
+  {title:'找回遗失物', attributes:[0,4], detail:'一辆晚班车掉了件东西，派三个人沿旧路线找回来。'},
+  {title:'临街布展', attributes:[3,5], detail:'橱窗空出了一排位置，派三个人来完成这次布展。'},
+  {title:'停电后的聚会', attributes:[2,4], detail:'临时停电，派三个人让来赴约的人还是能玩得开心。'}
+];
+const partnerBonus = 24;
+const missionReward = 2;
+
+function lineupScore(ids, mission) {
+  const base = ids.reduce((sum,id)=>sum+mission.attributes.reduce((points,index)=>points+byId(id).values[index],0),0);
+  const partners = ids.filter(id=>mission.partners.includes(id));
+  const bonus = Math.max(0,partners.length-1)*partnerBonus;
+  return {base,bonus,total:base+bonus};
+}
+
+function missionFor(day) {
+  let seed = 2166136261;
+  for (const digit of day) seed = Math.imul(seed ^ digit.charCodeAt(0),16777619)>>>0;
+  const assignment = assignments[seed%assignments.length];
+  const team = themes[(seed>>>8)%themes.length];
+  const shuffle = list => {
+    const result = [...list];
+    for (let i=result.length-1;i>0;i--) {
+      seed = (Math.imul(seed,1664525)+1013904223)>>>0;
+      const j = Math.floor(seed/4294967296*(i+1));
+      [result[i],result[j]]=[result[j],result[i]];
+    }
+    return result;
+  };
+  const partners = shuffle(team.ids).slice(0,2);
+  const others = shuffle(roster.map(card=>card.id).filter(id=>!team.ids.includes(id))).slice(0,3);
+  const ids = shuffle([...partners,...others]);
+  const mission = {...assignment, day, ids, partners, team:team.name};
+  const scores = [];
+  for (let i=0;i<3;i++) {
+    for (let j=i+1;j<4;j++) {
+      for (let k=j+1;k<5;k++) scores.push(lineupScore([ids[i],ids[j],ids[k]],mission).total);
+    }
+  }
+  return {...mission, target:scores.sort((a,b)=>b-a)[2]};
+}
+
 const achievements = [
   {id:'first', title:'开门见山', desc:'打开第一包', value:() => state.total, goal:1, reward:1},
   {id:'half', title:'半数到场', desc:'集齐 5 位群友', value:allCount, goal:5, reward:3},
@@ -130,6 +184,7 @@ const achievements = [
   {id:'fav', title:'有点偏心', desc:'收藏 3 张不同卡牌', value:() => state.favorites.length, goal:3, reward:2},
   {id:'ten', title:'十连出击', desc:'累计开出 10 张卡', value:() => state.total, goal:10, reward:3},
   {id:'theme', title:'换个频道', desc:'打开 3 个轮换主题包', value:() => state.themeDraws, goal:3, reward:3},
+  {id:'mission', title:'出勤三次', desc:'在 3 个不同日期完成编组', value:() => state.missionWins, goal:3, reward:4},
   {id:'level', title:'档案室常客', desc:'达到 Lv. 5', value:currentLevel, goal:5, reward:4},
   {id:'scrap', title:'循环利用', desc:'用碎片兑换 2 次', value:() => state.spent, goal:2, reward:4}
 ];
@@ -169,7 +224,8 @@ function home() {
       <div class="open-controls"><button class="primary" data-action="draw" data-count="1" ${opening||!state.tickets?'disabled':''}>开一包</button>
       <button class="secondary" data-action="draw" data-count="10" ${opening||state.tickets<10?'disabled':''}>十连开</button></div>
       <div class="hero-meta"><button class="text-btn" data-action="odds">掉率与保底</button>
-      ${state.latest.length?'<button class="text-btn" data-action="last-pack">上次开包</button>':''}</div>
+      ${state.latest.length?'<button class="text-btn" data-action="last-pack">上次开包</button>':''}
+      <button class="text-btn" data-action="history">开包日志</button></div>
       ${!state.tickets?'<button class="text-btn supply-link" data-view="market">到补给站领卡包</button>':''}
     </div>
     <div class="pack-stage"><button class="foil photo-foil ${opening?'tearing':''}" data-action="draw" data-count="1" aria-label="拆开一包，可向右拖动封条" ${opening||!state.tickets?'disabled':''}><img src="art/booster.webp" alt="" fetchpriority="high"><span class="foil-seal">点按或向右撕开 · 1 张</span></button></div>
@@ -180,6 +236,7 @@ function home() {
     <progress aria-label="距离下一级的开包进度" value="${target ? state.total-start : 1}" max="${target ? target-start : 1}"></progress></div>
     <button class="secondary chest" data-action="chest" ${!chest?'disabled':''}>${chest?'领取宝箱 · '+chest+' 包':'升级宝箱'}</button>
   </section>
+  <section class="mission-banner"><div><h2>今日编组</h2><p>${state.mission.day===missionDay()&&state.mission.cleared?'今日已达标 · 最高 '+state.mission.best+' 分':'五选三，达标赢 '+missionReward+' 包'}</p></div><button class="primary" data-action="mission">进入编组</button></section>
   <section class="lower"><div class="section-heading"><h2>精选档案</h2><button class="text-btn" data-view="collection">打开图鉴</button></div>
   <div class="featured">${featured.map(card=>miniature(card)).join('')}</div></section>`;
 }
@@ -334,6 +391,77 @@ function showRanking(card,key) {
   openModal(label+' · 本辑排名',`<div class="ranking-head"><strong>${card.name} · 第 ${current.rank} 名</strong><span>高于本辑 ${current.percentile}% 的其他角色</span></div><ol class="ranking-list">${sorted.map(entry=>`<li class="${entry.id===card.id?'current':''}"><span>${ranking(entry,measure).rank}</span><b>${entry.name}</b><span>${key==='life'?duration(measure(entry)):measure(entry)+' 分'}</span></li>`).join('')}</ol><div class="dialog-actions"><button class="secondary" data-action="card" data-id="${card.id}">返回角色档案</button></div>`);
 }
 
+function showMission(focusId) {
+  const day = missionDay();
+  if (activeMission?.day!==day) {
+    activeMission = missionFor(day);
+    lineup = [];
+  }
+  const mission = activeMission;
+  const own = state.mission.day===day ? state.mission : null;
+  const [first,second] = mission.attributes;
+  const current = lineupScore(lineup,mission);
+  openModal('今日编组 · '+mission.title,`<section class="mission-board">
+    <p>${mission.detail}</p>
+    <p class="mission-rules">从五位候选中选三位。${stats[first]}和${stats[second]}计入本场积分，两位「${mission.team}」同队加 ${partnerBonus} 分。候选卡可免费使用。</p>
+    <div class="mission-pool">${mission.ids.map(id=>{
+      const card = byId(id);
+      const picked = lineup.includes(id);
+      const partner = mission.partners.includes(id);
+      return `<button class="mission-card tier-${card.tier}" data-action="mission-pick" data-id="${id}" aria-pressed="${picked}" ${!picked&&lineup.length===3?'disabled':''}>
+        <img src="${card.art}" alt=""><strong>${card.name}</strong>
+        <span>${stats[first]} ${card.values[first]} · ${stats[second]} ${card.values[second]}</span>
+        <small>${partner?'「'+mission.team+'」同队加成':'个人分 '+(card.values[first]+card.values[second])}</small>
+      </button>`;
+    }).join('')}</div>
+    <div class="mission-score" aria-live="polite"><b>${lineup.length} / 3 人</b><span>属性 ${current.base} + 加成 ${current.bonus}</span><b>${current.total} / ${mission.target} 分</b></div>
+    <p class="mission-record">${own?.cleared?'今日奖励已领取。':('今日首次达标奖励 '+missionReward+' 包。')} ${own?.best?'今日最高 '+own.best+' 分。':''}</p>
+    <button class="primary" data-action="mission-submit" ${lineup.length===3?'':'disabled'}>派出小队</button>
+  </section>`);
+  if (focusId) dialogContent.querySelector('[data-action="mission-pick"][data-id="'+focusId+'"]')?.focus();
+}
+
+function submitMission() {
+  if (activeMission?.day!==missionDay()) {
+    showMission();
+    say('今日编组已换题');
+    return;
+  }
+  if (lineup.length!==3) return;
+  const result = lineupScore(lineup,activeMission);
+  const previous = state.mission.day===activeMission.day ? state.mission : {best:0,cleared:false};
+  const success = result.total>=activeMission.target;
+  const reward = success&&!previous.cleared;
+  state.mission = {day:activeMission.day,best:Math.max(previous.best,result.total),cleared:previous.cleared||success};
+  if (reward) {
+    state.tickets += missionReward;
+    state.missionWins++;
+  }
+  save();
+  render();
+  openModal(success?'编组达标':'再换个组合',`<div class="mission-verdict"><strong>${result.total} 分</strong><p>属性 ${result.base} + 同队加成 ${result.bonus} · 目标 ${activeMission.target}</p>
+    <p>${reward?'获得 '+missionReward+' 个标准包。':success?'今日奖励已领取。':'调整成员，可以继续尝试。'}</p></div>
+    <div class="dialog-actions"><button class="primary" data-action="mission">继续编组</button><button class="secondary" data-action="close">返回开卡</button></div>`);
+}
+
+function history() {
+  openModal('开包日志',state.history.length?`<ol class="draw-log">${state.history.map((entry,index)=>{
+    const pending = index===0 && state.latestFlipped < state.latest.length;
+    const best = entry.ids.map(byId).reduce((leader,card)=>tiers.indexOf(card.tier)>tiers.indexOf(leader.tier)?card:leader);
+    const when = entry.at ? new Date(entry.at).toLocaleString('zh-CN',{month:'numeric',day:'numeric',hour:'2-digit',minute:'2-digit',hour12:false}) : '更新前的最近一包';
+    return `<li><div><strong>${entry.label} · ${entry.ids.length} 张</strong><small>${when}</small></div>
+      ${pending?'<span>尚未揭晓</span>':`<span class="tier-${best.tier}">最高 ${best.tier} · ${best.name}${entry.fresh.some(Boolean)?' · '+entry.fresh.filter(Boolean).length+' 张新卡':''}</span>`}
+      <button class="secondary" data-action="${pending?'last-pack':'history-entry'}" data-id="${index}">${pending?'继续揭卡':'回看'}</button></li>`;
+  }).join('')}</ol>`:'<p>开一包后，这里会记录你的抽卡结果。</p>');
+}
+
+function historyEntry(index) {
+  const entry = state.history[index];
+  if (!entry) return;
+  openModal('回看 · '+entry.label,`<div class="results-grid">${entry.ids.map((id,i)=>miniature(byId(id),{badge:entry.fresh[i]?'新卡':''})).join('')}</div>
+    <div class="dialog-actions"><button class="secondary" data-action="history">返回开包日志</button></div>`);
+}
+
 function results() {
   openModal('本次开包 · '+state.latestLabel,`<div class="results-grid">${state.latest.map((id,index)=>miniature(byId(id),{badge:state.latestNew[index]?'新卡':''})).join('')}</div>
   <div class="dialog-actions"><button class="primary" data-action="draw" data-count="1" ${state.tickets?'':'disabled'}>再开一包</button>
@@ -421,6 +549,7 @@ async function draw(amount, themeSlot) {
     return id;
   });
   state.latestNew = fresh;
+  state.history = [{label:state.latestLabel,ids:state.latest,fresh,at:Date.now()},...state.history].slice(0,12);
   save();
   render();
   if (!matchMedia('(prefers-reduced-motion: reduce)').matches) await new Promise(resolve=>setTimeout(resolve,510));
@@ -577,9 +706,24 @@ document.addEventListener('click', event => {
     case 'rank': showRanking(card,button.dataset.metric); break;
     case 'talent': talentDetails(card,Number(button.dataset.metric)); break;
     case 'results': results(); break;
+    case 'history': history(); break;
+    case 'history-entry': historyEntry(Number(id)); break;
+    case 'mission': showMission(); break;
+    case 'mission-pick': {
+      const selected = Number(id);
+      if (activeMission?.day!==missionDay()||!activeMission.ids.includes(selected)) {
+        showMission();
+        break;
+      }
+      if (lineup.includes(selected)) lineup = lineup.filter(item=>item!==selected);
+      else if (lineup.length<3) lineup = [...lineup,selected];
+      showMission(selected);
+      break;
+    }
+    case 'mission-submit': submitMission(); break;
     case 'close': dialog.close(); break;
     case 'odds':
-      openModal('掉率与保底',`<div class="odds-grid">${tiers.map((tier,i)=>`<div class="tier-${tier}"><b>${tier}</b><span>${odds[i]}%</span></div>`).join('')}</div><ul class="rules"><li>连续 14 抽没出 SSR 或 UR，第 15 抽至少为 SSR。</li><li>连续 79 抽没出 UR，第 80 抽必出 UR。</li><li>保底仅计标准包。主题包按卡种加权，独立抽取。</li><li>重复卡计入图鉴，并额外给 1 枚碎片。</li></ul>`);
+      openModal('掉率与保底',`<p class="pity-progress">标准包 · 最迟再抽 <b>${15-state.rareDrought}</b> 张出 SSR 或以上，最迟再抽 <b>${80-state.drought}</b> 张出 UR。</p><div class="odds-grid">${tiers.map((tier,i)=>`<div class="tier-${tier}"><b>${tier}</b><span>${odds[i]}%</span></div>`).join('')}</div><ul class="rules"><li>连续 14 抽没出 SSR 或 UR，第 15 抽至少为 SSR。</li><li>连续 79 抽没出 UR，第 80 抽必出 UR。</li><li>保底仅计标准包。主题包按卡种加权，独立抽取。</li><li>重复卡计入图鉴，并额外给 1 枚碎片。</li></ul>`);
       break;
     case 'share': share(card); break;
     case 'export': exportCard(card); break;

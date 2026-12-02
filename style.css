@@ -379,3 +379,37 @@ dialog::backdrop { background:#09110ce0 }
 .talent-detail p {color:var(--accent);font-size:.83rem}
 .talent-detail h3 {font:800 1.85rem/1.2 var(--serif);margin-top:6px}
 .talent-detail blockquote {color:#ecebda;margin-bottom:0}
+.mission-banner { display:flex;align-items:center;justify-content:space-between;gap:12px;margin-top:12px;padding:12px 18px;background:linear-gradient(110deg,#303d29,#1b2a20);border:1px solid #546643;border-radius:2px }
+.mission-banner h2 { font:800 1.17rem/1.3 var(--serif);color:#f0e5c5 }
+.mission-banner p,.mission-record {color:var(--muted);font-size:.88rem;margin-top:2px}
+.mission-banner button,.mission-board .primary {font-size:.88rem;min-height:36px}
+.mission-rules {color:var(--muted);font-size:.88rem;margin-top:5px}
+.mission-pool {display:grid;grid-template-columns:repeat(5,minmax(0,1fr));gap:8px;margin:13px 0}
+.mission-card {min-width:0;display:flex;flex-direction:column;align-items:flex-start;text-align:left;padding:6px;border:1px solid #56684a;border-radius:3px;background:#273629;color:var(--text)}
+.mission-card img {width:100%;aspect-ratio:1;object-fit:cover;display:block}
+.mission-card strong {margin:5px 3px 1px;color:var(--accent);font-size:.95rem}
+.mission-card span,.mission-card small {margin:0 3px;color:#d7ddc6;font-size:.76rem;line-height:1.45}
+.mission-card small {margin-top:4px;color:#c1cba9}
+.mission-card[aria-pressed=true] {border-color:#e3f3b6;box-shadow:inset 0 0 0 1px #e3f3b6;background:#39472c}
+.mission-card:disabled {opacity:.6}
+.mission-score {display:flex;justify-content:space-between;gap:7px;flex-wrap:wrap;padding:9px 11px;background:#2f3c2b;border:1px solid #647653;color:var(--lime);font-size:.89rem}
+.mission-score span {color:var(--muted)}
+.mission-board>.primary {margin-top:9px}
+.mission-verdict {padding:18px;background:#26372a;border:1px solid #647653}
+.mission-verdict strong {color:var(--lime);font:800 2.3rem/1.15 var(--serif)}
+.mission-verdict p {margin-top:6px}
+.draw-log {padding:0;margin:0;list-style:none}
+.draw-log li {display:grid;grid-template-columns:minmax(120px,1fr) minmax(0,1fr) auto;align-items:center;gap:9px;padding:7px 8px;border-bottom:1px solid var(--line)}
+.draw-log li div {display:grid}
+.draw-log small,.draw-log li>span {font-size:.84rem;color:var(--accent,var(--muted))}
+.draw-log .secondary {min-height:32px;font-size:.82rem;padding:3px 8px}
+.pity-progress {margin:0 0 10px;color:var(--muted);font-size:.93rem}
+.pity-progress b {color:var(--lime)}
+@media(max-width:640px) {
+  .hero-meta {flex-wrap:wrap;gap:5px 12px}
+  .mission-banner {padding:9px 11px}
+  .mission-pool {grid-template-columns:repeat(3,minmax(0,1fr));gap:6px}
+  .mission-card span,.mission-card small {font-size:.69rem}
+  .draw-log li {grid-template-columns:minmax(70px,1fr) minmax(60px,1fr) auto;gap:5px}
+  .draw-log small,.draw-log li>span {font-size:.73rem}
+}
